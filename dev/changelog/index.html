@@ -7714,6 +7714,10 @@
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Shared BitsAndBricks colours.</strong> The web UI takes its greys, status colours, fonts and radii
+  from <code>@bitsandbricks/tokens</code>, like the other BitsAndBricks apps. The light theme's amber is a
+  little deeper (<code>#b85a0a</code>, white text on buttons) so it also reads as link text; the greys lose
+  their warm tint, and filled danger buttons follow the theme.</li>
 <li><strong>SSH keys through the agent</strong> (Go agent). labdex keeps people's public keys and where each may
   log in, and puts them on hosts through their agents: into root-owned
   <code>/etc/ssh/labdex/&lt;user&gt;.keys</code>, never into <code>~/.ssh/authorized_keys</code>, and only for the users the
