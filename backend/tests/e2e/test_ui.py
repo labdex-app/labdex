@@ -607,7 +607,10 @@ def test_changes_page_lists_plans_beside_the_detail(page, server):
 
 def test_pin_a_host_and_hide_a_page(page, server):
     open_host(page, server, "srv-vm-dns-01")
-    page.click("button.pin")
+    # the pin shows at once but saves in the background: wait for the save, or the reload below can miss it
+    with page.expect_response(lambda r: r.url.endswith("/api/me/sidebar") and r.request.method == "PUT") as saved:
+        page.click("button.pin")
+    assert saved.value.ok
     page.wait_for_selector(".side #grp-pins")
     assert page.locator(".side .grp:has(#grp-pins) a.nl").count() == 1
     page.goto(server + "/account/sidebar")
