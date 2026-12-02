@@ -12,7 +12,7 @@ RUN mkdir -p /src/backend/labdex && npm run build
 # ---- the Go host agent ---------------------------------------------------------
 # One static binary per host architecture, built once on the build machine (Go cross-compiles), so
 # every image serves both to hosts (GET /api/agents/download/labdex-agent-linux-<arch>).
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS agent
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS agent
 WORKDIR /src/agent
 COPY agent/go.mod agent/go.sum ./
 RUN go mod download
