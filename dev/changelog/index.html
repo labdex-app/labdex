@@ -1151,6 +1151,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../plugins/opentofu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenTofu stacks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../plugins/patching/" class="md-nav__link">
         
   
@@ -7714,6 +7742,19 @@
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>OpenTofu stacks</strong> plugin: the stacks of an infrastructure repository as they are. <code>tofu plan
+  -out</code> is the plan, one line per resource with before and after (sensitive values hidden); the
+  apply runs that saved plan after an approval and refuses when the repository moved, the plan
+  file changed, part of a stack was unticked, or the plan destroys while <em>Allow plans that destroy
+  or replace</em> is off. Credentials as secret <code>KEY=value</code> lines, masked in logs; state stays in the
+  stack's own backend. On a schedule it is the drift check. Build the image with <code>TOFU=1</code> for a
+  pinned, checksum-checked <code>tofu</code>. See <em>Plugins › OpenTofu stacks</em>.</li>
+<li><strong>A repository's playbooks as they are</strong> (Ansible runner, unreleased): <em>Run a playbook</em> with the
+  repository's own inventory, <code>ansible.cfg</code>, Galaxy requirements and SOPS files, <code>--check --diff</code>
+  as the plan at the current commit. For plugins, <code>ctx.ansible()</code> takes <code>inventory_paths</code>,
+  <code>labdex_inventory</code>, <code>config_file</code>, <code>collections_path</code> and <code>tags</code>, and a <code>sops_age_key</code> setting
+  puts an age key in <code>SOPS_AGE_KEY_FILE</code> for the run only. A repository's <code>ansible.cfg</code> can't turn
+  host key checking off. With <code>ANSIBLE=1</code> the image has a pinned <code>sops</code> too.</li>
 <li><strong>Shared BitsAndBricks colours.</strong> The web UI takes its greys, status colours, fonts and radii
   from <code>@bitsandbricks/tokens</code>, like the other BitsAndBricks apps. The light theme's amber is a
   little deeper (<code>#b85a0a</code>, white text on buttons) so it also reads as link text; the greys lose

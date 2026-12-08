@@ -1155,6 +1155,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../opentofu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenTofu stacks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../patching/" class="md-nav__link">
         
   
@@ -1248,6 +1276,24 @@
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ansible and features
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="./" class="md-nav__link md-nav__link--active">
         
   
@@ -1264,6 +1310,36 @@
   
 
       </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#a-repositorys-playbooks-as-they-are" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A repository's playbooks as they are
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
       
     </li>
   
@@ -2030,6 +2106,25 @@
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#a-repositorys-playbooks-as-they-are" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A repository's playbooks as they are
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -2074,6 +2169,47 @@ with <code>ansible-vault</code> work with the vault password setting; see
 <a href="../../operate/templates/">Templates and Ansible Vault</a>.</p>
 <p>The same variables and <code>feature_&lt;path&gt;</code> groups are in the Ansible inventory export,
 so your own <code>ansible-playbook</code> runs see them too.</p>
+<h2 id="a-repositorys-playbooks-as-they-are">A repository's playbooks as they are<a class="headerlink" href="#a-repositorys-playbooks-as-they-are" title="Permanent link">&para;</a></h2>
+<p><em>Run a playbook</em> runs any playbook of the repository the way you would by hand, so labdex is never
+the only way to run it:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inventory for playbook runs</td>
+<td><code>labdex</code> (generated), <code>repository</code> (the repository's own), or <code>both</code> (labdex's first, the repository's after it, so it wins)</td>
+</tr>
+<tr>
+<td>Repository inventories</td>
+<td>e.g. <code>ansible/inventory/home</code></td>
+</tr>
+<tr>
+<td>Repository ansible.cfg</td>
+<td>e.g. <code>ansible.cfg</code>; <em>Check SSH host keys</em> still decides host key checking</td>
+</tr>
+<tr>
+<td>Galaxy requirements</td>
+<td>e.g. <code>ansible/requirements.yml</code>, installed once per version of the file</td>
+</tr>
+<tr>
+<td>Playbook folders</td>
+<td>only playbooks in these folders can run</td>
+</tr>
+<tr>
+<td>SOPS age key</td>
+<td>for SOPS files read with <code>community.sops</code> (the image has <code>sops</code> with <code>ANSIBLE=1</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>The plan is <code>--check --diff</code> at the repository's current commit, and the diff is what you approve.
+Playbook runs always need an approval, and name their hosts or groups (<code>--limit</code>) unless you turn
+that off. The apply refuses when the repository moved since the plan. Use one integration per
+environment, each in its site with its own inventory, credentials and approval policy.</p>
 
 
 
