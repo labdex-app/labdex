@@ -92,7 +92,9 @@ def test_ansible_run_gets_secrets_and_vault_password(admin, tmp_path, vault):
     plan = run(admin, "runner", "apply_features")
     log = admin.get(f"/api/jobs/{plan['id']}").get_json()["log"]
     assert plan["status"] == "planned", log
-    assert "pa55" not in log and "vpw" not in log and "--vault-password-file" in log and "from-vault ********" in log
+    assert "pa55" not in log and "vpw" not in log and "--vault-password-file" in log
+    # the labdex secret is masked; ansible-core 2.19+ redacts vault values in diffs itself
+    assert "from-vault ********" in log or "$REDACTED$ ********" in log
     done = admin.post(f"/api/jobs/{plan['id']}/apply").get_json()
     assert done["status"] == "applied", admin.get(f"/api/jobs/{plan['id']}").get_json()["log"]
     assert (out / "srv-vm-k3s-01.txt").read_text() == "from-vault pa55\n"
