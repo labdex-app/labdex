@@ -1,0 +1,36 @@
+id: opentofu
+name: OpenTofu stacks
+kind: integration
+tags: [iac, cloud, dns]
+provides: [iac]
+version: "0.1"
+labdex: ">=1.26"
+description: >-
+  Runs the OpenTofu stacks of an infrastructure repository as they are: tofu plan is the plan,
+  with every resource's before and after, and tofu apply runs that same saved plan after review.
+  State stays where the stack's code says (an http, S3 or other backend); credentials come from
+  the vault as environment variables. Needs the tofu CLI in the image (build with TOFU=1).
+settings:
+  - {key: source, label: Stacks come from, type: select, default: git, options: [git, folder]}
+  - {key: path, label: Folder, type: string, help: "For git: where the checkout goes; empty = inside labdex's data folder. For folder: the repository's folder in the container"}
+  - {key: repo_url, label: Git repository, type: string, placeholder: "git@gitlab.com:example/infra.git"}
+  - {key: branch, label: Branch, type: string, default: main}
+  - {key: deploy_key, label: Git deploy key, type: secret, help: Read-only deploy key for the repository}
+  - {key: git_known_hosts, label: Git server host keys, type: text, help: "known_hosts lines of the git server (ssh-keyscan gitlab.com). Without them the first key seen is accepted"}
+  - {key: stacks, label: Stacks, type: list, required: true, help: "Stack folders in the repository, each one tofu apply, e.g. tofu/stacks/cloudflare-dns/prod"}
+  - {key: environment, label: Environment, type: text, help: "KEY=value lines for every tofu run, e.g. TF_HTTP_USERNAME=labdex. Not for secrets"}
+  - {key: secret_environment, label: Secret environment, type: secret, help: "KEY=value lines for credentials: CLOUDFLARE_API_TOKEN=…, TF_HTTP_PASSWORD=…, TF_ENCRYPTION=…. Masked in every log"}
+  - {key: sops_age_key, label: SOPS age key, type: secret, help: "For stacks that read SOPS files (carlpett/sops provider). Use a key only for what OpenTofu needs"}
+  - {key: allow_destroy, label: Allow plans that destroy or replace, type: bool, default: false, help: "Off: a plan that deletes or replaces anything can be reviewed but not applied. Turn on for that one apply, then off again"}
+  - {key: tofu_path, label: tofu command, type: string, default: tofu}
+actions:
+  - {id: test, label: Check setup, mode: run, description: "tofu's version, and that every stack folder exists"}
+  - {id: pull, label: Pull repository, mode: run, description: "git clone / pull (source: git)"}
+  - id: plan
+    label: Plan and apply
+    mode: plan
+    approval: always
+    schedulable: true
+    description: "tofu plan for every stack (or one), applied after review as the saved plan. On a schedule it is the drift check"
+    params:
+      - {key: stack, label: Only this stack, type: string}

@@ -34,8 +34,18 @@ LABEL org.opencontainers.image.title="labdex" \
 # nmap for service discovery (TCP connect scans, no root); git for the YAML mirror.
 # ansible-core is optional: docker build --build-arg ANSIBLE=1 .
 # Pulumi (SDK, Cloudflare provider and CLI) for the Pulumi integration too: --build-arg PULUMI=1
+# OpenTofu for the OpenTofu stacks integration: --build-arg TOFU=1
+# ANSIBLE=1 brings the sops CLI too, for SOPS files in a repository (community.sops).
 ARG ANSIBLE=0
 ARG PULUMI=0
+ARG TOFU=0
+# pinned with the checksums their releases publish
+ARG SOPS_VERSION=3.13.3
+ARG SOPS_SHA256_AMD64=e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+ARG SOPS_SHA256_ARM64=53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77
+ARG TOFU_VERSION=1.13.11
+ARG TOFU_SHA256_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
+ARG TOFU_SHA256_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
 # the CLI and the SDK move together
 ARG PULUMI_VERSION=3.276.0
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -46,13 +56,25 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp
 WORKDIR /app
 # System packages and Python dependencies first: they change rarely, so this layer comes
-# from the build cache unless pyproject.toml (or ANSIBLE, PULUMI) changes.
+# from the build cache unless pyproject.toml (or ANSIBLE, PULUMI, TOFU) changes.
 COPY backend/pyproject.toml ./
 RUN apt-get update && apt-get install -y --no-install-recommends nmap git openssh-client \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p labdex && echo '__version__ = "0"' > labdex/__init__.py \
  && pip install --no-cache-dir ".[server,postgres,uptimekuma]" && pip uninstall -y labdex \
- && if [ "$ANSIBLE" = "1" ]; then pip install --no-cache-dir "ansible-core>=2.17"; fi \
+ && if [ "$ANSIBLE" = "1" ]; then pip install --no-cache-dir "ansible-core>=2.17" \
+      && arch="$(dpkg --print-architecture)" \
+      && sum="$([ "$arch" = arm64 ] && echo "$SOPS_SHA256_ARM64" || echo "$SOPS_SHA256_AMD64")" \
+      && python -c "import sys, urllib.request; open(sys.argv[2], 'wb').write(urllib.request.urlopen(sys.argv[1]).read())" \
+         "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${arch}" /usr/local/bin/sops \
+      && echo "${sum}  /usr/local/bin/sops" | sha256sum -c - && chmod 0755 /usr/local/bin/sops; fi \
+ && if [ "$TOFU" = "1" ]; then arch="$(dpkg --print-architecture)" \
+      && sum="$([ "$arch" = arm64 ] && echo "$TOFU_SHA256_ARM64" || echo "$TOFU_SHA256_AMD64")" \
+      && python -c "import sys, urllib.request; open(sys.argv[2], 'wb').write(urllib.request.urlopen(sys.argv[1]).read())" \
+         "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_${arch}.zip" /tmp/tofu.zip \
+      && echo "${sum}  /tmp/tofu.zip" | sha256sum -c - \
+      && python -c "import zipfile; zipfile.ZipFile('/tmp/tofu.zip').extract('tofu', '/usr/local/bin')" \
+      && chmod 0755 /usr/local/bin/tofu && rm /tmp/tofu.zip; fi \
  && if [ "$PULUMI" = "1" ]; then pip install --no-cache-dir "pulumi==${PULUMI_VERSION}" "pulumi-cloudflare>=6,<7" \
       && arch="$(dpkg --print-architecture | sed 's/amd64/x64/')" \
       && python -c "import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1]).read())" \
