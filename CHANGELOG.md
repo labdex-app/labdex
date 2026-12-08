@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **OpenTofu stacks** plugin: the stacks of an infrastructure repository as they are. `tofu plan
+  -out` is the plan, one line per resource with before and after (sensitive values hidden); the
+  apply runs that saved plan after an approval and refuses when the repository moved, the plan
+  file changed, part of a stack was unticked, or the plan destroys while *Allow plans that destroy
+  or replace* is off. Credentials as secret `KEY=value` lines, masked in logs; state stays in the
+  stack's own backend. On a schedule it is the drift check. Build the image with `TOFU=1` for a
+  pinned, checksum-checked `tofu`. See *Plugins › OpenTofu stacks*.
+- **A repository's playbooks as they are** (Ansible runner, unreleased): *Run a playbook* with the
+  repository's own inventory, `ansible.cfg`, Galaxy requirements and SOPS files, `--check --diff`
+  as the plan at the current commit. For plugins, `ctx.ansible()` takes `inventory_paths`,
+  `labdex_inventory`, `config_file`, `collections_path` and `tags`, and a `sops_age_key` setting
+  puts an age key in `SOPS_AGE_KEY_FILE` for the run only. A repository's `ansible.cfg` can't turn
+  host key checking off. With `ANSIBLE=1` the image has a pinned `sops` too.
 - **Shared BitsAndBricks colours.** The web UI takes its greys, status colours, fonts and radii
   from `@bitsandbricks/tokens`, like the other BitsAndBricks apps. The light theme's amber is a
   little deeper (`#b85a0a`, white text on buttons) so it also reads as link text; the greys lose

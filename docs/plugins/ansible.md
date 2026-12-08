@@ -30,3 +30,22 @@ with `ansible-vault` work with the vault password setting; see
 
 The same variables and `feature_<path>` groups are in the Ansible inventory export,
 so your own `ansible-playbook` runs see them too.
+
+## A repository's playbooks as they are
+
+*Run a playbook* runs any playbook of the repository the way you would by hand, so labdex is never
+the only way to run it:
+
+| Setting | |
+| --- | --- |
+| Inventory for playbook runs | `labdex` (generated), `repository` (the repository's own), or `both` (labdex's first, the repository's after it, so it wins) |
+| Repository inventories | e.g. `ansible/inventory/home` |
+| Repository ansible.cfg | e.g. `ansible.cfg`; *Check SSH host keys* still decides host key checking |
+| Galaxy requirements | e.g. `ansible/requirements.yml`, installed once per version of the file |
+| Playbook folders | only playbooks in these folders can run |
+| SOPS age key | for SOPS files read with `community.sops` (the image has `sops` with `ANSIBLE=1`) |
+
+The plan is `--check --diff` at the repository's current commit, and the diff is what you approve.
+Playbook runs always need an approval, and name their hosts or groups (`--limit`) unless you turn
+that off. The apply refuses when the repository moved since the plan. Use one integration per
+environment, each in its site with its own inventory, credentials and approval policy.

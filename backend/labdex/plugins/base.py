@@ -314,12 +314,24 @@ class Context:
     def ansible(self, playbook: str | None = None, *, extravars: dict | None = None, limit: str | None = None,
                 check: bool = False, diff: bool = False, inventory_override: dict | None = None,
                 base_dir: Path | None = None, roles_path: Path | None = None,
-                inline: list | None = None) -> AnsibleResult:
+                inline: list | None = None, inventory_paths: list[Path] | None = None,
+                labdex_inventory: bool = True, config_file: Path | None = None,
+                collections_path: Path | None = None, tags: str | None = None) -> AnsibleResult:
         """Run a playbook from base_dir (default: the plugin folder), or an inline
-        playbook (a list of plays) with base_dir as working directory."""
+        playbook (a list of plays) with base_dir as working directory.
+
+        A repository that has its own inventory and ansible.cfg can run as it is:
+        inventory_paths are passed as more `-i` sources after labdex's inventory (later
+        sources win), labdex_inventory=False leaves labdex's out, and config_file is that
+        repository's ansible.cfg. All of them must lie inside base_dir."""
         from .. import demo
         if demo.enabled():
             raise PluginError("the demo doesn't run Ansible")
+        repo_opts = bool(inventory_paths) or not labdex_inventory or config_file is not None or collections_path is not None
+        if getattr(self.spec, "isolated", False) and repo_opts:
+            raise PluginError("an isolated plugin can't use a repository's own inventory or ansible.cfg")
+        if not labdex_inventory and not inventory_paths:
+            raise PluginError("without labdex's inventory, name at least one inventory of the repository")
         if getattr(self.spec, "isolated", False):  # an isolated plugin's playbooks run isolated too
             from . import sandbox
             return sandbox.call(self.spec, self, "__ansible__", (playbook,),
@@ -334,6 +346,17 @@ class Context:
             pb = (base / playbook).resolve()
             if not pb.is_relative_to(base) or not pb.is_file():
                 raise PluginError(f"playbook {playbook} not found in {base}")
+        repo_inv = []
+        for ip in inventory_paths or []:
+            rp = (base / ip).resolve()
+            if not rp.is_relative_to(base) or not rp.exists():
+                raise PluginError(f"inventory {ip} not found in {base}")
+            repo_inv.append(rp)
+        cfg = None
+        if config_file is not None:
+            cfg = (base / config_file).resolve()
+            if not cfg.is_relative_to(base) or not cfg.is_file():
+                raise PluginError(f"ansible.cfg {config_file} not found in {base}")
         s = self.settings
         with tempfile.TemporaryDirectory(prefix="labdex-ansible-") as tmp:
             tmpp = Path(tmp)
@@ -363,7 +386,7 @@ class Context:
 
             from .. import ansible_agent
             pipes = None
-            if has_app_context():
+            if has_app_context() and labdex_inventory:
                 try:
                     pipes = ansible_agent.attach(inv, tmpp, by=f"plugin:{self.spec.id}", log=self.log)
                 except ansible_agent.AnsibleAgentError as exc:
@@ -378,7 +401,12 @@ class Context:
                 secret_keys = {f["key"] for f in getattr(self.spec, "settings", []) or [] if f.get("type") == "secret"}
                 json.dump({"labdex_settings": {k: v for k, v in s.items() if k != "ssh_private_key" and k not in secret_keys},
                            **(extravars or {})}, f)
-            cmd = [exe, "-i", str(tmpp / "inventory.yaml"), "-e", f"@{varsfile}", str(pb)]
+            cmd = [exe]
+            if labdex_inventory:
+                cmd += ["-i", str(tmpp / "inventory.yaml")]
+            for rp in repo_inv:
+                cmd += ["-i", str(rp)]
+            cmd += ["-e", f"@{varsfile}", str(pb)]
             if s.get("vault_password"):
                 # files encrypted with ansible-vault in the playbook folder or repository
                 vpf = tmpp / "vault-pass"
@@ -390,12 +418,23 @@ class Context:
                 cmd.append("--diff")
             if limit:
                 cmd += ["--limit", limit]
+            if tags:
+                cmd += ["--tags", tags]
+            # the environment wins over ansible.cfg, so a repository's config can't turn host key checking off
             env = {**os.environ, "HOME": tmp, "ANSIBLE_NOCOLOR": "1", "ANSIBLE_RETRY_FILES_ENABLED": "0",
                    "ANSIBLE_HOST_KEY_CHECKING": "True" if s.get("host_key_checking", True) else "False",
                    "ANSIBLE_LOCAL_TEMP": str(tmpp / "atmp"), "ANSIBLE_FORCE_COLOR": "0",
-                   "ANSIBLE_CONFIG": str(tmpp / "none.cfg")}
+                   "ANSIBLE_CONFIG": str(cfg) if cfg else str(tmpp / "none.cfg")}
             if roles_path:
                 env["ANSIBLE_ROLES_PATH"] = str(roles_path)
+            if collections_path:
+                env["ANSIBLE_COLLECTIONS_PATH"] = str(collections_path)
+            if s.get("sops_age_key"):
+                # SOPS files in the repository (community.sops): the age key exists for this run only
+                agef = tmpp / "sops-age.txt"
+                _private(agef, s["sops_age_key"].strip() + "\n")
+                env["SOPS_AGE_KEY_FILE"] = str(agef)
+                env.pop("SOPS_AGE_KEY", None)
             if s.get("connection") == "local":  # "remote" temp files on this machine: in the run's folder too
                 env["ANSIBLE_REMOTE_TMP"] = str(tmpp / "rtmp")
 
