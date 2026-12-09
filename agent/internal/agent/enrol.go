@@ -23,15 +23,16 @@ import (
 	"github.com/labdex-app/labdex/agent/internal/protocol"
 )
 
-// NewRequest is a fresh EC P-256 key and a certificate request for it. The hub uses only the
+// NewRequest is a fresh EC P-384 key and a certificate request for it (P-384 with SHA-384 is
+// CNSA 1.0's curve; the hub has taken P-384 requests from the start). The hub uses only the
 // key: it names the certificate after the agent itself.
 func NewRequest() (*ecdsa.PrivateKey, string, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, "", err
 	}
 	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		Subject: pkix.Name{CommonName: "labdex-agent"}, SignatureAlgorithm: x509.ECDSAWithSHA256}, key)
+		Subject: pkix.Name{CommonName: "labdex-agent"}, SignatureAlgorithm: x509.ECDSAWithSHA384}, key)
 	if err != nil {
 		return nil, "", err
 	}

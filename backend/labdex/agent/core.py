@@ -39,6 +39,10 @@ __version__ = "0.1.0"
 
 CONFIG = "/etc/labdex-agent/agent.conf"
 STATE = "/var/lib/labdex-agent"
+# agent.conf pq: the key exchanges the link offers (OpenSSL names). prefer leaves OpenSSL's own
+# defaults (hybrid post-quantum first from OpenSSL 3.5; classical on older ones).
+PQ_GROUPS = {"prefer": None, "require": "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:MLKEM1024",
+             "cnsa": "MLKEM1024"}
 CONNECT_TIMEOUT = 15
 LINK_IDLE = 90            # the hub answers every heartbeat: quiet this long, it's gone
 MAX_BACKOFF = 60
@@ -61,6 +65,9 @@ class Config:
         # a CA bundle for a hub with a private certificate authority
         ca_file =
         state_dir = /var/lib/labdex-agent
+        # key exchange on the link: prefer (default), require (ML-KEM or no link) or cnsa
+        # (pure ML-KEM-1024); require and cnsa need Python 3.15+ and OpenSSL 3.5+
+        pq = prefer
     """
 
     def __init__(self, path: str = CONFIG, **override):
@@ -77,10 +84,22 @@ class Config:
         self.allow = set(allow)
         self.ca_file = override.get("ca_file") or s.get("ca_file", "")
         self.state_dir = override.get("state_dir") or s.get("state_dir", STATE)
+        self.pq = str(override.get("pq") or s.get("pq", "") or "prefer").strip().lower()
+        if self.pq not in PQ_GROUPS:
+            raise SystemExit(f"labdex-agent: pq must be prefer, require or cnsa, not {self.pq!r}")
 
     def ssl_context(self) -> ssl.SSLContext:
         ctx = ssl.create_default_context(cafile=self.ca_file or None)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        # TLS 1.3 only: both ends are ours, and post-quantum key exchange needs it
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        groups = PQ_GROUPS[self.pq]
+        if groups:
+            if not hasattr(ctx, "set_groups"):
+                raise SystemExit(f"labdex-agent: pq = {self.pq} needs Python 3.15 or newer (or the Go agent)")
+            try:
+                ctx.set_groups(groups)
+            except ssl.SSLError as e:
+                raise SystemExit(f"labdex-agent: pq = {self.pq} needs OpenSSL 3.5 or newer ({ssl.OPENSSL_VERSION})") from e
         client = os.path.join(self.state_dir, CLIENT_PEM)
         if os.path.exists(client):
             ctx.load_cert_chain(client)  # presented when the hub or its proxy asks for it
@@ -99,10 +118,10 @@ def new_request():
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
 
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())  # CNSA 1.0's curve; the hub always took P-384
     csr = (x509.CertificateSigningRequestBuilder()
            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "labdex-agent")]))
-           .sign(key, hashes.SHA256()))
+           .sign(key, hashes.SHA384()))
     return key, csr.public_bytes(serialization.Encoding.PEM).decode()
 
 
@@ -120,6 +139,17 @@ def save_certificate(state_dir: str, key, cert_pem: str) -> None:
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
     os.makedirs(state_dir, mode=0o700, exist_ok=True)
     _write_private(os.path.join(state_dir, CLIENT_PEM), pem)
+
+
+def tls_info(sock) -> dict:
+    """What the link's TLS handshake settled on, for hello. The group is known only where Python
+    can tell (SSLSocket.group, Python 3.15+); "pq" is None when it can't."""
+    if not isinstance(sock, ssl.SSLSocket):
+        return {}
+    group = sock.group() if hasattr(sock, "group") else None
+    cipher = sock.cipher()
+    return {"version": (sock.version() or "").replace("TLSv", "TLS "), "group": group or "",
+            "cipher": cipher[0] if cipher else "", "pq": ("MLKEM" in group) if group else None}
 
 
 def certificate_info(state_dir: str) -> dict:
@@ -263,6 +293,7 @@ class Agent:
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="labdex-agent-job")
         self._stop = threading.Event()
         self._ws = None
+        self._tls: dict = {}
         self._ws_lock = threading.Lock()
         self._bundles: dict[str, Future] = {}
         self.heartbeat_every = protocol.HEARTBEAT
@@ -307,7 +338,8 @@ class Agent:
         return {"t": "hello", "version": __version__, "protocol": protocol.PROTOCOL, "hostname": socket.gethostname(),
                 "root": self.runner.root, "allow": sorted(self.cfg.allow), "jobs": sorted(HANDLERS),
                 "facts": host.facts(), "buffered": len(self.spool),
-                "certs": True, "cert_sha256": certificate_info(self.cfg.state_dir).get("sha256", "")}
+                "certs": True, "cert_sha256": certificate_info(self.cfg.state_dir).get("sha256", ""),
+                "tls": self._tls}
 
     def link(self) -> None:
         """One link: open it, say hello, then take messages until it closes. Raises Refused to stop for good."""
@@ -322,6 +354,7 @@ class Agent:
                 raise Refused(f"the hub refused this agent ({e.status_code}): enrol it again") from e
             raise
         self._ws = ws
+        self._tls = tls_info(getattr(ws, "sock", None))
         try:
             self._send(self._hello())
             while not self._stop.is_set():
@@ -331,6 +364,8 @@ class Agent:
                     code = ws.close_reason
                     if code == protocol.CLOSE_CERT:
                         raise ConnectionError(f"the hub wants a valid client certificate: {ws.close_message or ''}") from None
+                    if code == protocol.CLOSE_PQ:
+                        raise ConnectionError(f"the hub wants post-quantum key exchange: {ws.close_message or ''}") from None
                     if code in protocol.FATAL_CLOSES:
                         raise Refused(f"the hub closed the link for good ({code}: {ws.close_message or ''})") from None
                     raise ConnectionError(f"the hub closed the link ({code})") from None

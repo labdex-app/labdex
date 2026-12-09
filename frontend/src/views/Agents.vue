@@ -28,6 +28,9 @@ const certState = (a) => {
   if (c.not_after && new Date(c.not_after) - Date.now() < 14 * 86400e3) return 'expiring'
   return a.linked ? (c.on_link ? 'used' : 'unused') : 'issued'
 }
+// post-quantum key exchange on the link, as the agent saw it: true, false, or null (can't tell)
+const pq = (a) => (a.linked && a.tls ? a.tls.pq ?? null : null)
+const tlsLine = (a) => [a.tls?.version, a.tls?.group].filter(Boolean).join(' · ')
 const pct = (used, total) => (total ? Math.round((100 * used) / total) : null)
 
 // the cards: key, label, test, the colour of the number, the line under it
@@ -37,6 +40,7 @@ const TILES = [
   ['writes', 'Writes on', (a) => writes(a).length > 0, '', 'may change their host'],
   ['root', 'Run as root', (a) => a.root, '', 'not as labdex-agent'],
   ['nocert', 'No certificate', (a) => a.linked && ['unused', 'none'].includes(certState(a)), 'warn', 'linked without one'],
+  ['nopq', 'Not post-quantum', (a) => a.linked && pq(a) !== true, 'warn', 'classical key exchange, or unknown'],
 ]
 const BAR = { ok: 'var(--ok)', warn: 'var(--warn)', '': 'var(--accent)' }
 const counts = computed(() => Object.fromEntries(TILES.map(([k, , f]) => [k, agents.value.filter(f).length])))
@@ -99,6 +103,9 @@ const mode = computed(() => agents.value[0]?.cert?.mode || '')
               <td>
                 <span class="st" :class="a.linked ? 'ok' : 'bad'">{{ a.linked ? 'linked' : 'not linked' }}</span>
                 <div class="small faint" :title="stamp(a.last_seen)">{{ a.last_seen ? `seen ${ago(a.last_seen)}` : 'never seen' }}</div>
+                <div v-if="a.linked" class="small mono" :class="pq(a) === true ? 'ok' : 'warn'"
+                  :title="pq(a) === true ? 'post-quantum hybrid key exchange' : 'not post-quantum (or the agent can’t tell)'">
+                  {{ tlsLine(a) || 'TLS unknown' }}</div>
               </td>
               <td><span :class="{ warn: a.root }">{{ a.root ? 'root' : 'labdex-agent' }}</span></td>
               <td><span v-if="writes(a).length" class="mono small">{{ writes(a).join(', ') }}</span><span v-else class="faint small">read-only</span></td>

@@ -331,3 +331,20 @@ def test_ansible_runs_through_the_go_agent(go_agent, tls_hub, sshd, tmp_path, mo
     finally:
         p.terminate()
         p.wait(10)
+
+
+def test_pq_ssh_options_use_only_what_this_ssh_knows(monkeypatch):
+    import subprocess
+
+    from labdex import ansible_agent
+
+    class Done:
+        def __init__(self, out):
+            self.stdout = out
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done("curve25519-sha256\nsntrup761x25519-sha512@openssh.com\nmlkem768x25519-sha256\n"))
+    assert ansible_agent.pq_ssh_options() == [
+        "-o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com", "-o Ciphers=aes256-gcm@openssh.com"]
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done("curve25519-sha256\necdh-sha2-nistp256\n"))
+    with pytest.raises(ansible_agent.AnsibleAgentError, match="no post-quantum key exchange"):
+        ansible_agent.pq_ssh_options()

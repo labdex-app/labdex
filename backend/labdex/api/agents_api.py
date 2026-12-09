@@ -453,6 +453,11 @@ def _link(ws) -> None:
                             ws.close(reason=protocol.CLOSE_ROOT, message="root isn't allowed for this host")
                             break
                         agents.hello(a, msg, worker, address)
+                        if problem := agents.pq_problem(a):
+                            current_app.logger.warning("agent %s on %s: link refused: %s", a.id, a.host, problem)
+                            db.session.commit()
+                            ws.close(reason=protocol.CLOSE_PQ, message=problem)
+                            break
                         certs = bool(msg.get("certs"))
                         if mtls != "off":
                             agents.cert_seen(a, der)
