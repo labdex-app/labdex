@@ -697,8 +697,10 @@ def _tick(app: Flask) -> None:
                     last = (integ.state or {}).get("scheduled", {}).get(a["id"])
                     if last and now - _parse(last) < timedelta(minutes=minutes):
                         continue
+                    # copy the nested dict too: changing the loaded one in place makes the new value
+                    # equal the old, so SQLAlchemy writes nothing and the action runs on every tick
                     state = dict(integ.state or {})
-                    state.setdefault("scheduled", {})[a["id"]] = now.isoformat()
+                    state["scheduled"] = {**state.get("scheduled", {}), a["id"]: now.isoformat()}
                     integ.state = state
                     db.session.commit()
                     try:

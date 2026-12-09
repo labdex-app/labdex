@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix:** a scheduled plugin action ran on every scheduler tick (about every 30 seconds) once it
+  had run twice, because its last run time was never saved. It now runs once per interval again.
+  Instances with scheduled actions may hold many old job rows from it.
 - **OpenTofu stacks** plugin: the stacks of an infrastructure repository as they are. `tofu plan
   -out` is the plan, one line per resource with before and after (sensitive values hidden); the
   apply runs that saved plan after an approval and refuses when the repository moved, the plan
