@@ -312,6 +312,49 @@ http:
 
 With Traefik, set `LABDEX_AGENT_CERT_HEADER=X-Forwarded-Tls-Client-Cert`.
 
+New CAs use EC P-384 with SHA-384, and agents ask for P-384 certificates. A CA made by an older
+labdex (P-256) keeps working and keeps signing; it is not replaced on its own.
+
+## Post-quantum key exchange
+
+The link is TLS 1.3 only. Its key exchange is hybrid post-quantum (ML-KEM with X25519 or an
+NIST curve) when both the agent and whoever terminates TLS in front of labdex support it, so
+traffic recorded today can't be decrypted later by a quantum computer. Signatures (certificates,
+signed jobs) are still classical; see the
+[design note](../develop/design/post-quantum.md).
+
+The Agents page shows, for each link, the TLS version and key exchange the agent saw, and counts
+links that are *Not post-quantum*. The agent sees what the server in front of labdex offered, so
+this checks your proxy as well.
+
+On the host, `pq` in `/etc/labdex-agent/agent.conf` decides what the agent offers:
+
+| `pq` | |
+| --- | --- |
+| `prefer` (default) | post-quantum hybrid first, classical if the hub or proxy has none |
+| `require` | only key exchanges with ML-KEM: no link rather than a classical one |
+| `cnsa` | only pure ML-KEM-1024, as the CNSA 2.0 TLS profile asks. The server must have it switched on (Go and OpenSSL don't offer it by default) |
+
+On labdex, `LABDEX_AGENT_PQ=required` closes any link whose agent doesn't report post-quantum key
+exchange (close code 4496; the agent tries again later), and makes Ansible's SSH inside the agent
+pipe use only post-quantum key exchange and AES-256-GCM. The default, `prefer`, only shows it.
+
+The Python agent (`--python`) uses the host's Python and OpenSSL. Hybrid post-quantum needs
+OpenSSL 3.5 or newer (Debian 13, Ubuntu 25.04 and later); on older hosts it is classical. It also
+can't report its key exchange before Python 3.15, so with `LABDEX_AGENT_PQ=required` use the Go
+agent.
+
+Whoever terminates TLS in front of labdex has to offer it too:
+
+- **gunicorn's own TLS** or **nginx**: OpenSSL 3.5 or newer offers `X25519MLKEM768` by default.
+  With nginx you can name them: `ssl_protocols TLSv1.3;` and
+  `ssl_ecdh_curve X25519MLKEM768:SecP384r1MLKEM1024:X25519;` (add `MLKEM1024` for agents with `pq = cnsa`).
+- **Caddy** and **Traefik** use Go's TLS: recent releases offer the hybrids by default. Don't
+  narrow `curves` (Caddy) or `curvePreferences` (Traefik) to classical ones. Traefik:
+  `minVersion: VersionTLS13` and, for `pq = cnsa`, add `MLKEM1024` to `curvePreferences`.
+
+Check the Agents page after a change: it shows what the agents actually got.
+
 ## Offline
 
 When labdex can't be reached, the agent retries with backoff up to a minute. Job results and

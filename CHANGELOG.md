@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
+  `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
+  `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure
+  ML-KEM-1024). Agents report the TLS version and key exchange of their link: the Agents page
+  shows it and counts links that aren't post-quantum. `LABDEX_AGENT_PQ=required` closes such links
+  (close code 4496) and keeps Ansible's SSH through the agent to post-quantum key exchange and
+  AES-256-GCM. New agent CAs are P-384 with SHA-384 (ten years); agents ask for P-384
+  certificates; an existing CA stays as it is. Signed jobs carry `alg` (`ed25519`) so a
+  post-quantum signature can come later without a protocol break. **Breaking:** a hub or proxy
+  that only speaks TLS 1.2 no longer works for agents. See *Develop › Design: post-quantum
+  cryptography*.
 - **OpenTofu stacks** plugin: the stacks of an infrastructure repository as they are. `tofu plan
   -out` is the plan, one line per resource with before and after (sensitive values hidden); the
   apply runs that saved plan after an approval and refuses when the repository moved, the plan

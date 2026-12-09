@@ -16,6 +16,7 @@ categories, the DMZ area) are edited in the UI under Settings → Conventions.
 | `LABDEX_SSO_AUTOCREATE` | `false` | Create users on their first SSO visit |
 | `LABDEX_TRUSTED_PROXIES` | | Proxy addresses allowed to send SSO headers (and agents' client certificates) |
 | `LABDEX_AGENT_MTLS` | `optional` | Client certificates for [host agents](agent.md#client-certificates): `off`, `optional` or `required` |
+| `LABDEX_AGENT_PQ` | `prefer` | Post-quantum key exchange on [agent links](agent.md#post-quantum-key-exchange): `prefer` (show it) or `required` (close classical links; SSH through the agent post-quantum only) |
 | `LABDEX_AGENT_CERT_HEADER` | | e.g. `X-Client-Cert`: the header a reverse proxy passes an agent's client certificate in, trusted only from `LABDEX_TRUSTED_PROXIES` |
 | `LABDEX_OIDC_ISSUER` | | Sign in with OpenID Connect, see below |
 | `LABDEX_COOKIE_SECURE` | `false` | `true` behind HTTPS |
