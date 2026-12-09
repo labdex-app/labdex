@@ -7742,6 +7742,9 @@
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Fix:</strong> a scheduled plugin action ran on every scheduler tick (about every 30 seconds) once it
+  had run twice, because its last run time was never saved. It now runs once per interval again.
+  Instances with scheduled actions may hold many old job rows from it.</li>
 <li><strong>OpenTofu stacks</strong> plugin: the stacks of an infrastructure repository as they are. <code>tofu plan
   -out</code> is the plan, one line per resource with before and after (sensitive values hidden); the
   apply runs that saved plan after an approval and refuses when the repository moved, the plan
