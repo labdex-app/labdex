@@ -126,6 +126,8 @@ def create_app(config: dict | None = None) -> Flask:
         "vault": Vault(app.config["SECRET_KEY"]),
     }
     app.register_blueprint(api.bp)
+    from .sites import SitePaths
+    app.wsgi_app = SitePaths(app.wsgi_app)  # /api/sites/<site>/hosts: one site's hosts (sites.py)
     from .api import agents_api
     agents_api.init_link(app)  # the agents' WebSocket link (an app route: agents have no session)
     cli.register(app)

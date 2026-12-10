@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from flask import current_app, g, jsonify, request
 
-from .. import audit, inventory, ipam, lint, naming, rbac, store
+from .. import audit, inventory, ipam, lint, naming, rbac, sites, store
 from ..generators import aliases as galiases
 from ..models import AliasGroup, Host, Interface, Network, db
 from ..plugins import jobs
@@ -55,9 +55,7 @@ def _net(name) -> Network | None:
 @bp.get("/networks")
 def list_networks():
     p = g.principal
-    q = db.select(Network).order_by(Network.vlan.is_(None), Network.vlan, Network.name)
-    if request.args.get("site"):
-        q = q.where(Network.site == request.args["site"].lower())
+    q = sites.networks(db.select(Network).order_by(Network.vlan.is_(None), Network.vlan, Network.name))  # /api/sites/<site>/networks
     out = []
     for n in db.session.scalars(q):
         d = store.network_to_dict(n, with_stats=True)
@@ -729,8 +727,14 @@ def delete_alias(name):
 
 # --------------------------------------------------------------- lint/services
 def visible_issues(p) -> list[dict]:
-    all_issues = lint.run_all()
-    if p.is_admin:
+    """The findings the caller may see; in a site scope, those of that site's hosts and networks
+    plus the shared ones (aliases, features)."""
+    site = sites.current()
+    # always check the whole inventory: checked inside a scope, a custom alias would miss the
+    # other site's networks and report them as gone
+    with sites.scoped(None):
+        all_issues = lint.run_all()
+    if p.is_admin and not site:
         return list(all_issues)
     issues = []
     hosts = {h.name: h for h in db.session.scalars(db.select(Host))}
@@ -741,10 +745,14 @@ def visible_issues(p) -> list[dict]:
         if key not in seen:
             if i["kind"] == "host":
                 h = hosts.get(i["ref"])
-                seen[key] = h is not None and p.can("host", "view", rbac.host_facts(store.host_access(h)))
+                seen[key] = h is not None and (not site or h.site == site) and (
+                    p.is_admin or p.can("host", "view", rbac.host_facts(store.host_access(h))))
             elif i["kind"] == "network":
                 n = nets.get(i["ref"])
-                seen[key] = n is not None and p.can("network", "view", rbac.network_facts(store.network_to_dict(n)))
+                seen[key] = n is not None and (not site or n.site == site) and (
+                    p.is_admin or p.can("network", "view", rbac.network_facts(store.network_to_dict(n))))
+            elif p.is_admin:
+                seen[key] = True
             elif i["kind"] == "feature":
                 seen[key] = p.can_any("feature", "view") or p.can_any("host", "view")
             else:
@@ -822,7 +830,7 @@ def services():
                         monitored[hname][sname] = (st, x["integration"])
     out = []
     from sqlalchemy.orm import selectinload
-    q = (db.select(Host).where(Host.status != "offline").order_by(Host.name)
+    q = (sites.hosts(db.select(Host)).where(Host.status != "offline").order_by(Host.name)
          .options(selectinload(Host.interfaces).selectinload(Interface.network), selectinload(Host.services)))
     for h in db.session.scalars(q):
         if not p.can("host", "view", rbac.host_facts(store.host_access(h))):

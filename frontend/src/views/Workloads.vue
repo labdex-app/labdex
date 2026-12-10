@@ -7,13 +7,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { Boxes, Play } from 'lucide-vue-next'
 import { useQuery } from '../query'
 import { api, ApiError } from '../api'
-import { ago, changed, toast } from '../store'
+import { ago, changed, siteApi, toast } from '../store'
 import CodeDiff from '../components/CodeDiff.vue'
 import JobBadge from '../components/JobBadge.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { data } = useQuery('/api/workloads', { onError: (e) => toast(e.message, 'error') })
+const { data } = useQuery(() => siteApi('/api/workloads'), { onError: (e) => toast(e.message, 'error') })
 const stacks = computed(() => data.value?.stacks || [])
 const idOf = (s) => `${s.integration}/${s.host}/${s.name}`
 const selected = computed(() => stacks.value.find((s) => idOf(s) === route.query.item) || stacks.value[0] || null)

@@ -1,9 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import Hosts from './views/Hosts.vue'
+import { SITED, barePath, loadMeta, setSite, sitePath, state } from './store'
+
+// every page that shows one site also lives under /sites/<code>/… (see SITED in store.js)
+const withSites = (routes) => routes.flatMap((r) => (SITED.includes(r.path) && !r.redirect
+  ? [r, { ...r, path: `/sites/:site${r.path === '/' ? '' : r.path}` }]
+  : [r]))
 
 export const router = createRouter({
   history: createWebHistory(),
-  routes: [
+  routes: withSites([
     { path: '/', component: () => import('./views/Dashboard.vue'), meta: { title: 'Dashboard' } },
     { path: '/hosts', component: Hosts, meta: { title: 'Hosts' } },
     { path: '/hosts/:name', component: () => import('./views/HostEdit.vue'), props: true, meta: { title: 'Host' } },
@@ -53,9 +59,38 @@ export const router = createRouter({
     { path: '/settings', redirect: '/admin/general' },
     { path: '/exports', redirect: '/plugins/exports' },
     { path: '/:rest(.*)*', redirect: '/' },
-  ],
+  ]),
   // back/forward returns to where you were (list pages are kept alive, so the rows are there)
   scrollBehavior: (to, from, saved) => saved || (to.hash ? { el: to.hash } : { top: 0 }),
+})
+
+// The address says which site a page shows: /sites/home/hosts is home, /hosts is every site.
+// A link inside the app to a page without one (the Overview's "Show them", Ctrl K) keeps the site
+// picked in the switcher; addresses from before sites were in the path (/hosts?site=home) move.
+router.beforeEach(async (to, from) => {
+  const bare = barePath(to.path)
+  if (!SITED.includes(bare)) return true
+  if (to.params.site) {
+    // a site that doesn't exist (deleted, a typo): every site, before the page asks for it
+    if (!state.meta) { try { await loadMeta() } catch { /* signed out: the sign-in form shows */ } }
+    if (state.meta && !(state.meta.sites || []).some((x) => x.code === to.params.site)) {
+      setSite('')
+      return { path: bare, query: to.query, hash: to.hash, replace: true }
+    }
+    if (state.site !== to.params.site) setSite(to.params.site)
+    return true
+  }
+  if (typeof to.query.site === 'string') {
+    const { site, ...query } = to.query
+    return { path: sitePath(bare, site), query, hash: to.hash, replace: true }
+  }
+  // first load: the address wins, except the start page, which opens on the site you used last
+  const first = !from.matched.length
+  if (first && bare !== '/') {
+    if (state.site) setSite('')
+    return true
+  }
+  return state.site ? { path: sitePath(bare), query: to.query, hash: to.hash, replace: first } : true
 })
 
 router.afterEach((to) => {

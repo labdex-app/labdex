@@ -7,13 +7,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, CircleCheck } from 'lucide-vue-next'
 import { useQuery } from '../query'
 import { api } from '../api'
-import { changed, state, toast } from '../store'
+import { changed, siteApi, state, toast } from '../store'
 import Field from '../components/Field.vue'
 import Modal from '../components/Modal.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { data } = useQuery('/api/lint', { onError: (e) => toast(e.message, 'error') })
+const { data } = useQuery(() => siteApi('/api/lint'), { onError: (e) => toast(e.message, 'error') })
 const dlg = ref(null)
 const busy = ref(false)
 watch(data, (d) => { if (d) state.lint = d.summary })

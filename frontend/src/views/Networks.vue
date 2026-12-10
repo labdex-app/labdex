@@ -6,26 +6,24 @@ import { useQuery } from '../query'
 import Copy from '../components/Copy.vue'
 import ZoneChip from '../components/ZoneChip.vue'
 import NetworkPeek from '../components/NetworkPeek.vue'
-import { can, state, toast } from '../store'
+import { can, siteApi, state, toast } from '../store'
 import Loading from '../components/Loading.vue'
 import Pager from '../components/Pager.vue'
 import { usePaged } from '../paged'
 
 const router = useRouter()
-const query = useQuery('/api/networks', { onError: (e) => toast(e.message, 'error') })
+const query = useQuery(() => siteApi('/api/networks'), { onError: (e) => toast(e.message, 'error') })
 const nets = computed(() => query.data.value || [])
 const loading = computed(() => query.loading.value && !query.data.value)
 const q = ref('')
 const route = useRoute()
-const site = ref(route.query.site || '')
 const sites = computed(() => state.meta.sites || [])
 
 const visible = computed(() => {
   const n = q.value.trim().toLowerCase()
-  const inSite = site.value ? nets.value.filter((x) => x.site === site.value) : nets.value
-  return n ? inSite.filter((x) => JSON.stringify(x).toLowerCase().includes(n)) : inSite
+  return n ? nets.value.filter((x) => JSON.stringify(x).toLowerCase().includes(n)) : nets.value
 })
-const { page, rows: paged } = usePaged(visible, { resetOn: [q, site] })
+const { page, rows: paged } = usePaged(visible, { resetOn: [q] })
 // list-detail: a click shows the network beside the list (?peek=<uid>); a double click opens it
 const peeked = computed(() => route.query.peek ? nets.value.find((n) => n.uid === route.query.peek || n.name === route.query.peek) : null)
 function peek(n) { router.replace({ query: { ...route.query, peek: n.uid || n.name } }) }
@@ -39,10 +37,6 @@ const dhcp = (n) => (n.dhcp_start ? `${n.dhcp_start.split('.').pop()}–${n.dhcp
       <h1>Networks</h1>
       <span class="sub">{{ nets.length }}</span>
       <span class="grow"></span>
-      <select v-if="sites.length > 1" v-model="site" aria-label="Site" style="max-width: 180px">
-        <option value="">Every site</option>
-        <option v-for="s in sites" :key="s.code" :value="s.code">{{ s.name }}</option>
-      </select>
       <input v-model="q" type="search" placeholder="Search" aria-label="Search networks">
       <RouterLink v-if="can('network', 'edit')" to="/networks/new" class="btn primary"><Plus :size="15" /> Network</RouterLink>
     </div>

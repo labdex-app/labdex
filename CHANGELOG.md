@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Sites in the address.** Every page that shows one site's things lives under
+  `/sites/<site>/…`, like a tenant: `/sites/public/hosts`, `/sites/home/lint`. The switcher moves
+  the page to its site's address and links keep it; `/hosts` shows every site. The Overview,
+  Inbox (checks and discovery), Services, Topology, Aliases, DNS, Updates, Agents, Workloads and
+  Activity now follow the site; before, only the sidebar counts, Hosts, Networks and Changes did.
+  The API answers the same way under `/api/sites/<site>/…` (reads; 404 for a site that doesn't
+  exist). Old `?site=` addresses move to the path; `?site=` still works on the API. The *Networks*
+  and *Updates* pages lost their own site pickers. See *Guide › Sites*.
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
   `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
   `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure

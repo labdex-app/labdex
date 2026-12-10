@@ -10,9 +10,9 @@ import FilterSelect from '../components/FilterSelect.vue'
 import Modal from '../components/Modal.vue'
 import { confirm } from '../confirm'
 import { Pencil, Plus } from 'lucide-vue-next'
-import { can, changed, state, toast } from '../store'
+import { can, changed, siteApi, state, toast } from '../store'
 
-const query = useQuery('/api/aliases', { onError: (e) => toast(e.message, 'error') })
+const query = useQuery(() => siteApi('/api/aliases'), { onError: (e) => toast(e.message, 'error') })
 const all = computed(() => query.data.value || [])
 const route = useRoute()
 const q = ref(String(route.query.q || ''))

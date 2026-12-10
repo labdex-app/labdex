@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from . import naming, rbac
+from . import naming, rbac, sites
 from .models import DiscoveredHost, DiscoveredService, Host, Interface, db, utcnow
 
 
@@ -132,8 +132,8 @@ def _host_facts(host: Host) -> rbac.Facts:
 class _Net:
     """Light stand-in for a Network row (cached between requests)."""
 
-    def __init__(self, name, zone):
-        self.name, self.zone = name, zone
+    def __init__(self, name, zone, site=""):
+        self.name, self.zone, self.site = name, zone, site
 
 
 def _net_index():
@@ -146,7 +146,7 @@ def _net_index():
         for n in db.session.scalars(db.select(Network)):
             for p in n.prefixes:
                 if p.prefix:
-                    out.append((ipaddress.ip_network(p.prefix, strict=False), _Net(n.name, n.zone)))
+                    out.append((ipaddress.ip_network(p.prefix, strict=False), _Net(n.name, n.zone, n.site)))
         return sorted(out, key=lambda x: -x[0].prefixlen)  # most specific first
     return memo("discovery.nets", load)
 
@@ -176,6 +176,9 @@ def services(include_closed=False) -> list[dict]:
     for ds in db.session.scalars(q):
         host, iface = idx.get(ds.ip, (None, None))
         net = iface.network if iface is not None and iface.network else network_of(ds.ip)
+        # one site's discovery: its hosts' addresses, and unknown ones in its networks
+        if not sites.in_scope(host.site if host is not None else net.site if net is not None else sites.current() or ""):
+            continue
         facts = _host_facts(host) if host else rbac.Facts.make(ds.ip, [net.zone] if net else [], [net.name] if net else [])
         if not p.can("discovery", "view", facts):
             continue
@@ -211,7 +214,7 @@ def missing(days: int = 7) -> list[dict]:
         (DiscoveredService.state == "open") | (DiscoveredService.last_seen >= since)))}
     p = rbac.current()
     out = []
-    for host in db.session.scalars(db.select(Host).order_by(Host.name)):
+    for host in db.session.scalars(sites.hosts(db.select(Host).order_by(Host.name))):
         if not p.can("discovery", "view", _host_facts(host)):
             continue
         from .store import service_addresses
@@ -235,6 +238,8 @@ def unknown_hosts() -> list[dict]:
         if dh.ip in idx:
             continue
         net = network_of(dh.ip)
+        if net is not None and not sites.in_scope(net.site):
+            continue
         facts = rbac.Facts.make(dh.ip, [net.zone] if net else [], [net.name] if net else [])
         if not p.can("discovery", "view", facts):
             continue
@@ -289,6 +294,8 @@ def mac_suggestions() -> list[dict]:
     known = {d.ip: d for d in db.session.scalars(db.select(DiscoveredHost).where(DiscoveredHost.mac != ""))}
     out = []
     for iface in db.session.scalars(db.select(Interface).where(Interface.mac == "")):
+        if not sites.in_scope(iface.host.site):
+            continue
         if iface.host.is_vip:
             continue  # a VIP's address answers with whichever member holds it
         for ip in iface.all_addresses:

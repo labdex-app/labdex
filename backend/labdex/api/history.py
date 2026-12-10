@@ -21,10 +21,11 @@ def list_history():
     if request.args.get("before"):
         q = q.where(AuditEvent.id < int(request.args["before"]))
     limit = min(int(request.args.get("limit", 50)), 200)
+    site = audit.site_scope()  # /api/sites/<site>/history: that site's hosts, networks and integrations, and what's shared
     out = []
     # filter in Python (permissions depend on the snapshots), page through until full
     for ev in db.session.scalars(q.limit(limit * 10)):
-        if audit.visible(ev):
+        if audit.visible(ev) and audit.in_site(ev, site):
             out.append(audit.to_dict(ev))
             if len(out) >= limit:
                 break
