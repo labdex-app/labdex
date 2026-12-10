@@ -18,8 +18,7 @@ on:
     - cron: "37 2 * * 1"  # Mondays: everything on main, PostgreSQL included
   workflow_dispatch:  # by hand: everything
 
-permissions:
-  contents: read
+permissions: {}  # each job asks for what it needs
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -29,6 +28,8 @@ jobs:
   changes:
     name: What changed
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     outputs:
       backend: ${{ steps.f.outputs.backend }}
       full: ${{ steps.f.outputs.full }}
@@ -39,7 +40,7 @@ jobs:
       image: ${{ steps.f.outputs.image }}
       agent: ${{ steps.f.outputs.agent }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: f
@@ -53,6 +54,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -70,10 +73,10 @@ jobs:
     env:
       LABDEX_TEST_DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgresql://labdex:labdex@127.0.0.1:5432/labdex_test' || '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive  # the official plugins (plugins/, their own repositories)
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -89,7 +92,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends nmap snmpd  # snmpd: the SNMPv3 client is checked against net-snmp
           pip install -e ".[server,postgres,uptimekuma,test]" pytest-testmon==2.1.4
       # which test ran which code, from this pull request's last run
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: backend/.testmondata
           key: testmon-${{ matrix.db }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
@@ -117,16 +120,18 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.perf == 'true' || needs.changes.outputs.image == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive  # the official plugins (plugins/, their own repositories)
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -160,11 +165,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive  # the official plugins (plugins/, their own repositories)
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -r docs/requirements.txt && mkdocs build --strict
@@ -176,6 +183,7 @@ jobs:
     if: always()
     needs: [changes, backend, frontend-e2e-perf, docs]
     runs-on: ubuntu-24.04
+    permissions: {}  # reads only the other jobs' results
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}

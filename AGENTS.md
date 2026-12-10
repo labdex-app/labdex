@@ -24,9 +24,18 @@ A small inventory for homelabs that treats zones and names as first-class, and g
 5. **Done** means the task is complete, the checklist is ticked and the checks are green: then mark
    the pull request ready for review. Leave it a draft only while work is open or you are blocked,
    and say why in the description.
-6. **Never merge** your own pull request, never force-push to a branch someone else works on, and
-   never push a tag. Merging and releasing are the maintainer's call.
-7. Keep the pull request description current when you push more commits.
+6. **Auto-merge** ([handbook decision 0017](https://github.com/bitsandbricks-ch/handbook/blob/main/decisions/0017-auto-merge-by-default.md)):
+   once it is ready for review, turn on GitHub auto-merge with squash; GitHub merges it when
+   **CI passed** and the required reviews are in. Nobody merges by hand. These stay manual, for the
+   maintainer to merge, and you don't turn auto-merge on for them:
+   - merges that deploy or publish to public production;
+   - version pull requests (`mason bump`);
+   - pull requests on keys, signing, sign-in, the plugin sandbox or the release workflows
+     (`release.yml`, `image.yml`; the security paths in `.github/CODEOWNERS`);
+   - handbook pull requests.
+7. **Never** force-push to a branch someone else works on, and never push a tag. Versions,
+   tags and releases are the maintainer's call.
+8. Keep the pull request description current when you push more commits.
 
 ## Rules
 

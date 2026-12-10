@@ -2,19 +2,23 @@ name: Docs
 
 # The docs (MkDocs Material) per version, with mike, on the gh-pages branch:
 #   https://<owner>.github.io/<repo>/dev/      main, on every push that touches the docs
-#   https://<owner>.github.io/<repo>/<X.Y>/    each release (and "latest", the default)
+#   https://<owner>.github.io/<repo>/<X.Y>/    each release (and "latest", the default), called by
+#                                              release.yml once the release is published
 # Pages serves the gh-pages branch (Settings › Pages › Deploy from a branch: gh-pages).
 # The official plugin Marketplace is its own repository (labdex-plugins).
 on:
   push:
     branches: [main]
     paths: ["docs/**", "mkdocs.yml", "CHANGELOG.md", ".github/workflows/docs.yml"]
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: the release's tag (v1.24.0); empty publishes dev
+        type: string
+        default: ""
   workflow_dispatch:
 
-permissions:
-  contents: write  # mike commits to gh-pages
+permissions: {}  # each job asks for what it needs
 
 concurrency:
   group: docs
@@ -23,11 +27,13 @@ concurrency:
 jobs:
   docs:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # mike commits to gh-pages
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # mike needs the gh-pages branch
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -37,17 +43,14 @@ jobs:
         run: mkdocs build --strict
       - name: Publish this version
         env:
-          EVENT: ${{ github.event_name }}
-          TAG: ${{ github.event.release.tag_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG: ${{ inputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin gh-pages --depth=1 || true
-          if [ "$EVENT" = "release" ]; then
+          if [ -n "$TAG" ]; then
             v="${TAG#v}"; minor="$(echo "$v" | cut -d. -f1,2)"   # 1.24.0-1 → 1.24: a hotfix updates its version's docs
-            if [ "$PRERELEASE" = "true" ]; then mike deploy --push "$minor"
-            else mike deploy --push --update-aliases "$minor" latest && mike set-default --push latest; fi
+            mike deploy --push --update-aliases "$minor" latest && mike set-default --push latest
           else
             mike deploy --push dev
             git ls-remote --exit-code origin gh-pages >/dev/null && mike list | grep -q latest || mike set-default --push dev

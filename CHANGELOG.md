@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Release pipeline hardening.** Every GitHub Action is pinned to a commit, and each job gets only
+  the permissions it needs. A release now starts from a pushed `v*` tag on `main` or a
+  `release/X.Y` branch (not a release made in the web UI), waits for approval in the `release`
+  environment, builds the image without a build cache, and creates the GitHub release itself once
+  everything is signed. The image's Pulumi CLI (`PULUMI=1`) is checked against its sha256, like
+  SOPS and OpenTofu.
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
   `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
   `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure
