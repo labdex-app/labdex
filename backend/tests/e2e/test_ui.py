@@ -24,7 +24,9 @@ def server(tmp_path_factory):
     d = tmp_path_factory.mktemp("e2e")
     os.environ["LABDEX_ADMIN_USER"], os.environ["LABDEX_ADMIN_PASSWORD"] = USER, PASSWORD
     app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{d / 'e2e.db'}", "SECRET_KEY": "e2e", "LABDEX_PLUGIN_DIR": str(d / "p"),
-                      "LABDEX_SCHEDULER": False, "LABDEX_AUTO_BACKUP": False})
+                      "LABDEX_SCHEDULER": False, "LABDEX_AUTO_BACKUP": False,
+                      # test_agents_page enrols without a certificate request, as agents from before mTLS do
+                      "LABDEX_AGENT_MTLS": "optional"})
     for k in ("LABDEX_ADMIN_USER", "LABDEX_ADMIN_PASSWORD"):
         os.environ.pop(k)  # only for this app's first start; don't leak into other tests
     with app.app_context():
