@@ -355,14 +355,14 @@ them directly. Nothing else runs privileged.
 | `dnf_upgrade` | `patch` | `systemd-run … --unit=labdex-agent-patch dnf -q -y upgrade` |
 | `reboot` | `reboot` | `shutdown -r +1 labdex-agent: reboot after updates` |
 | `ssh_keys_report` | — | `systemd-run … --unit=labdex-agent-ssh-keys /opt/labdex-agent/labdex-agent ssh-keys report` (Go agent) |
-| `ssh_keys_apply` | `ssh_keys` | `systemd-run … --unit=labdex-agent-ssh-keys /opt/labdex-agent/labdex-agent ssh-keys apply` (Go agent; the keys on stdin) |
+| `ssh_keys_apply` | `ssh_keys` | `systemd-run … --unit=labdex-agent-ssh-keys /opt/labdex-agent/labdex-agent ssh-keys apply` (Go agent; the signed job on stdin) |
 
 The program (and, for `systemd-run`, the program it starts) is resolved to an absolute path:
 `argv[0]` on `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, the started program
 on `/usr/sbin:/usr/bin:/sbin:/bin`. Write jobs go through `systemd-run` so they run outside the
 agent's own sandbox (`ProtectSystem=strict` would make `/usr` read-only for apt too).
 
-Every command runs with no stdin (except `ssh_keys_apply`, which reads its JSON there), the environment `PATH=/usr/sbin:/usr/bin:/sbin:/bin` and
+Every command runs with no stdin (except `ssh_keys_apply`, which reads the signed job there), the environment `PATH=/usr/sbin:/usr/bin:/sbin:/bin` and
 `LC_ALL=C` only, and a timeout. A missing program gives exit code 127, a timeout 124, another start
 failure 126.
 
@@ -677,8 +677,14 @@ public key, or when there are other parameters. A key is `<type> <base64> [comme
 `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, `sk-ssh-ed25519@openssh.com`,
 `sk-ecdsa-sha2-nistp256@openssh.com`, or `ssh-rsa` with 3072 bits or more; never options in front
 (`command=`, `from=`, …); the comment up to 100 characters of `A-Za-z0-9 @._+:=/()-`; at most 200
-keys per user. Then, as root:
+keys per user. Then the agent runs the root side with the job message as it came (`t`, `alg`,
+`job`, `sig`; the job text byte for byte) on stdin, never with keys of its own. As root:
 
+0. The job is checked again, against what `labdex-agent pin-hub` pinned as root right after
+   enrolment in `/etc/labdex-agent/hub.json` (`agent_id`, `signing_key`; the file and its folder
+   root's and not writable by others): the signature, the agent id, the times and the type
+   (`ssh_keys.apply`). A job issued before the last one applied, or applied already, is refused
+   (`/etc/labdex-agent/ssh-keys.last`). The keys come from the job's `params`.
 1. `/etc/ssh/labdex` must be a real folder, root's, not writable by group or others (made `0755` if missing).
 2. Each managed user's `<user>.keys` is replaced at once (a new file `0644` beside it, synced, renamed). Duplicates go.
 3. A `*.keys` file of a user no longer in `ssh_users` is removed: those keys must stop working.
@@ -715,6 +721,12 @@ isn't the latest on record, or the certificate runs out within 30 days. The agen
 `csr`; the hub answers `cert`; the agent saves it and uses it from the next link. The old
 certificate keeps working until the agent links with the new one.
 
+Certificates are sticky. Once a link of the agent presented its certificate, the hub refuses
+(close code 4495) every later link of that agent without one, whatever the mode. The hub signs a
+`csr` only on a link that presented the current or previous certificate, or for an agent with
+none on record yet; otherwise it answers `cert` with an `error`, and it doesn't send `renew` on
+such a link.
+
 ## Audit
 
 `audit.log`: one JSON object per line, `ts` (Unix time, 3 decimals) and `event`:
@@ -738,6 +750,7 @@ type `agent`).
 | `labdex-agent sudoers [--user U]` | Prints the sudo rules | 0 |
 | `labdex-agent show facts\|discovery\|patches\|metrics` | Runs a read-only collector here and prints JSON; sends nothing | 0 |
 | `labdex-agent ssh-keys report\|apply` | As root only (through `ssh_keys_report` and `ssh_keys_apply`): the root side of [SSH keys](#ssh-keys) | 0, or 1 with the reason |
+| `labdex-agent pin-hub` | As root only, right after enrolment (`install.sh` runs it): copies the agent id and the hub's job-signing key into root-owned `/etc/labdex-agent/hub.json` for the root side | 0, or non-zero with the reason |
 | `labdex-agent --version` | Prints the version | 0 |
 
 Every command takes `--config` (default `/etc/labdex-agent/agent.conf`). Exit code 3 matters: the
