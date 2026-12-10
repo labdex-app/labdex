@@ -646,11 +646,22 @@ def test_pin_a_host_and_hide_a_page(page, server):
         headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}, body: '{}'})).status""") == 200
 
 
+def _csr() -> str:
+    """A certificate request, as an agent sends one: client certificates are required on a new install."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    key = ec.generate_private_key(ec.SECP384R1())
+    req = x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "agent")]))
+    return req.sign(key, hashes.SHA384()).public_bytes(serialization.Encoding.PEM).decode()
+
+
 def test_agents_page(page, server, tmp_path):
     token = page.evaluate("""async () => (await (await fetch('/api/hosts/srv-vm-dns-01/agent/token', {method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}, body: '{}'})).json()).token""")
-    status = page.evaluate("""async (t) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: []})})).status""", token)
+    status = page.evaluate("""async ([t, csr]) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: [], csr})})).status""", [token, _csr()])
     assert status == 200
     page.goto(server + "/agents")
     page.wait_for_selector("td >> text=srv-vm-dns-01")

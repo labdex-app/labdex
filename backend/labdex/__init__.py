@@ -236,8 +236,9 @@ def _bootstrap_admin() -> None:
         return
     problem = security.password_problem(password, user)
     if problem:
-        logging.getLogger("labdex").error("LABDEX_ADMIN_PASSWORD refused (%s): no administrator created; "
-                                          "set a better one or use the setup page", problem)
+        # the reason stays out of the log: it is derived from the password
+        logging.getLogger("labdex").error("LABDEX_ADMIN_PASSWORD refused (too short, an example password, the user name "
+                                          "or too simple): no administrator created; set a better one or use the setup page")
         return
     db.session.add(User(username=user.lower(), display_name=user, is_admin=True, must_change_password=True,
                         password_hash=security.hash_password(password)))

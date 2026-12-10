@@ -100,8 +100,12 @@ def setup_admin(c, vault: bool = True):
 
 
 @pytest.fixture(autouse=True)
-def _sealed():
-    """Each test starts with the vault sealed (the unsealed key lives in the process)."""
+def _sealed(request):
+    """Each test starts with the vault sealed (the unsealed key lives in the process). Not the
+    browser tests: their server lives for the whole module, like a real one."""
+    if "e2e" in request.node.path.parts:
+        yield
+        return
     from labdex import keyvault
     keyvault.seal()
     keyvault._tries.clear()
