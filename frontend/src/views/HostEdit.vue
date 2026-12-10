@@ -789,7 +789,7 @@ const nameHint = computed(() => `<category>-<type>-<role>-<nn>, categories: ${st
               </Field>
               <Field label="Colour on the map" :error="err('colour')" hint="Empty: the zone's colour">
                 <ColourPicker v-model="form.colour" :none-colour="zoneHex(form.zone)" none-title="the zone's colour" /></Field>
-              <Field label="Prompt label" :error="err('prompt_label')" hint="Empty: the setting under Settings › Naming. Tokens: {name} {fun} {site} {site_name} {zone} {area} {cluster}; {cluster|zone} takes the first that is set">
+              <Field label="Prompt label" :error="err('prompt_label')" hint="Empty: the setting under Settings › Naming. Tokens: {name} {fun} {site} {site_name} {zone} {area} {segment} {cluster}; {cluster|zone} takes the first that is set">
                 <input v-model.trim="form.prompt_label" type="text" class="mono" :placeholder="state.meta.settings?.prompt_label || '{name} · {zone}'"></Field>
               <Field label="Prompt colour" :error="err('prompt_colour')" hint="Empty: the zone's colour. The prompt uses the nearest terminal colour.">
                 <ColourPicker v-model="form.prompt_colour" :none-colour="zoneHex(form.zone)" none-title="the zone's colour" /></Field>

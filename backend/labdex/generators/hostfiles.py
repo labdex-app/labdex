@@ -52,13 +52,14 @@ CLUSTER_FEATURE = "kube.cluster."
 
 
 def prompt_tokens(host: Host) -> dict[str, str]:
-    """What a prompt label can show. {cluster}: the host's kube.cluster.<name> feature."""
+    """What a prompt label can show. {area} and {segment} (the zone's part after the area, '' for
+    an area's default zone) are lower case: DC_TC → dc, tc. {cluster}: the host's kube.cluster.<name> feature."""
     from ..models import Site
     z = naming.parse_zone(host.zone)
     cluster = next((f[len(CLUSTER_FEATURE):].split(".")[0] for f in host.features or [] if f.startswith(CLUSTER_FEATURE)), "")
     s = db.session.get(Site, host.site) if host.site else None
     return {"name": host.name, "fun": host.fun or "", "site": host.site or "", "site_name": (s.name if s is not None and s.name else host.site) or "",
-            "zone": host.zone or "", "area": z.area if z else "", "cluster": cluster}
+            "zone": host.zone or "", "area": z.area.lower() if z else "", "segment": z.trust.lower() if z else "", "cluster": cluster}
 
 
 def render_label(template: str, tokens: dict[str, str]) -> str:

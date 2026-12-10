@@ -28,7 +28,8 @@
 
 - **Prompt label and colour.** The label in the shell prompt is a setting now (Settings ›
   General › *Prompt label*, default `{name} · {zone}` as before), with tokens for the host's
-  site, zone, area, fun name and cluster (`kube.cluster.<name>` feature) and `{a|b}` for the
+  site, zone, area and zone segment (lower case: `{site}/{area}/{segment}` → `home/iot/cam`), fun
+  name and cluster (`kube.cluster.<name>` feature) and `{a|b}` for the
   first that is set, e.g. `{site}/{cluster|zone}`. A host can set its own label and colour.
   The Ansible inventory adds `labdex_prompt_label`; `labdex_prompt_colour` follows the host's
   colour. **Fix:** a zone whose colour is nearest to cyan no longer breaks the inventory.

@@ -193,6 +193,8 @@ def test_prompt_label_and_colour(loaded):
     assert hostfiles.prompt_label(fw) == "home/DC_HT"
     fw.features = ["kube.cluster.oak"]
     assert hostfiles.prompt_label(fw) == "home/oak"
+    fw.prompt_label = "{site}/{area}/{segment}"
+    assert hostfiles.prompt_label(fw) == "home/dc/ht"
     # a host's own label and colour win; a #rrggbb becomes the nearest terminal colour
     fw.prompt_label, fw.prompt_colour = "{site_name} edge {nope}", "#ff0000"
     assert hostfiles.prompt_label(fw) == "Home edge {nope}" and hostfiles.prompt_colour(fw) == "red"

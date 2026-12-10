@@ -50,8 +50,10 @@ The Ansible inventory gives every host a prompt: `labdex_ps1` (a bash `PS1`),
 `labdex_prompt_label` and `labdex_prompt_colour`. It reads `user@<fun name> [<label>]`, in
 the zone's colour. Settings → General → **Prompt label** sets the label for every host; the
 default `{name} · {zone}` shows `[srv-vm-dns-01 · DC_TC]`. Tokens: `{name}`, `{fun}`,
-`{site}`, `{site_name}`, `{zone}`, `{area}` and `{cluster}` (the `<name>` of a host's
-`kube.cluster.<name>` feature). `{cluster|zone}` takes the first that is set, so
+`{site}`, `{site_name}`, `{zone}`, `{area}`, `{segment}` and `{cluster}` (the `<name>` of a
+host's `kube.cluster.<name>` feature). `{area}` and `{segment}` are lower case: in zone `IOT_CAM`
+they are `iot` and `cam`, so `{site}/{area}/{segment}` shows `[home/iot/cam]`; `{segment}` is
+empty in an area's default zone. `{cluster|zone}` takes the first that is set, so
 `{site}/{cluster|zone}` shows `[public/oak]` on cluster nodes and `[home/DC_TC]` elsewhere.
 
 A host can set its own **prompt label** and **prompt colour** on its page. The colour is a
