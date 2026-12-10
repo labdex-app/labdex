@@ -41,15 +41,19 @@ func DesiredFromParams(params map[string]any, users []string) (sshkeys.Desired, 
 	return d, nil
 }
 
+// sshKeysApply checks the keys here first (a clear refusal without asking for root), then hands the
+// hub's signed job to the root side, which verifies the signature itself: the agent's own user
+// can't make up keys to write.
 func sshKeysApply(params map[string]any, ctx *Context) (map[string]any, error) {
-	d, err := DesiredFromParams(params, ctx.SSHUsers)
-	if err != nil {
+	if _, err := DesiredFromParams(params, ctx.SSHUsers); err != nil {
 		return nil, err
 	}
-	input, _ := json.Marshal(d)
+	if len(ctx.Signed) == 0 {
+		return nil, protocol.Bad("no signed job to hand to the root side")
+	}
 	ctx.WriteLock.Lock()
 	defer ctx.WriteLock.Unlock()
-	code, out, errText := ctx.Runner.PrivilegedInput("ssh_keys_apply", input, 120*time.Second)
+	code, out, errText := ctx.Runner.PrivilegedInput("ssh_keys_apply", ctx.Signed, 120*time.Second)
 	return rootAnswer("ssh_keys_apply", code, out, errText)
 }
 

@@ -16,8 +16,14 @@ Where the certificate comes from depends on who terminates TLS:
   by ``LABDEX_AGENT_CERT_HEADER``, which counts only on requests from ``LABDEX_TRUSTED_PROXIES``.
   PEM (URL-escaped or not) and base64 DER both work.
 
-``LABDEX_AGENT_MTLS``: ``off`` (keys only), ``optional`` (the default: agents get certificates, and
-a certificate that is presented must be right) or ``required`` (no link without one).
+``LABDEX_AGENT_MTLS``: ``off`` (keys only), ``optional`` (agents get certificates, and a certificate
+that is presented must be right) or ``required`` (no enrolment and no link without one). Unset, it is
+``required`` on a new install; a labdex that had agents before this rule came in keeps ``optional``
+(migration 0049 records that in the setting ``agent_mtls_default``), so an upgrade locks no agent out.
+
+Either way a certificate is sticky: once an agent has linked with its certificate, it must present
+it on every link, and a renewal (``csr``) is signed only on a link that presented the current or
+previous certificate. A stolen key alone can't link in its place or get a certificate of its own.
 """
 from __future__ import annotations
 
@@ -44,8 +50,20 @@ class CertError(ValueError):
     """A certificate or request that won't do; the text says why."""
 
 
+DEFAULT_SETTING = "agent_mtls_default"
+
+
+def configured() -> bool:
+    """LABDEX_AGENT_MTLS is set, rather than the install's default."""
+    return bool(str(current_app.config.get("LABDEX_AGENT_MTLS") or "").strip())
+
+
 def mode() -> str:
-    m = str(current_app.config.get("LABDEX_AGENT_MTLS") or "optional").strip().lower()
+    m = str(current_app.config.get("LABDEX_AGENT_MTLS") or "").strip().lower()
+    if not m:
+        from .models import Setting, db
+        row = db.session.get(Setting, DEFAULT_SETTING)
+        m = row.value if row is not None else "required"
     return m if m in MODES else "required"  # a typo must not switch the check off
 
 
@@ -198,13 +216,18 @@ def presented() -> bytes | None:
 
 
 def check(agent, der: bytes | None) -> str | None:
-    """Why this certificate doesn't belong to this agent, or None when it does.
-    No certificate is fine unless the mode is required."""
+    """Why this certificate doesn't belong to this agent, or None when it does. No certificate is
+    fine only in optional mode, and only for an agent that never linked with its certificate."""
     from cryptography import x509
     from cryptography.x509.oid import NameOID
 
     if der is None:
-        return "this labdex requires a client certificate" if mode() == "required" else None
+        if mode() == "required":
+            return "this labdex requires a client certificate"
+        if getattr(agent, "cert_pinned", False):
+            return ("this agent has linked with its client certificate before, so it must every time "
+                    "(a reverse proxy may have stopped passing it on)")
+        return None
     try:
         cert = x509.load_der_x509_certificate(der)
     except ValueError:
@@ -223,3 +246,10 @@ def check(agent, der: bytes | None) -> str | None:
     if sha not in {agent.cert_sha256, agent.cert_prev_sha256} - {""}:
         return "the client certificate isn't the one on record for this agent"
     return None
+
+
+def may_renew(agent, der: bytes | None) -> bool:
+    """A link may ask for a certificate (csr) when it presented the agent's current or previous one
+    (check() made sure it is one of those), or when the agent has none on record yet. The agent key
+    alone never replaces a certificate."""
+    return der is not None or not agent.cert_sha256

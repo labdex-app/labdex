@@ -29,6 +29,8 @@ type Context struct {
 	WriteLock *sync.Mutex
 	// SSHUsers: agent.conf's ssh_users.
 	SSHUsers []string
+	// Signed is the job message as the hub signed it: passed to a root side that verifies it.
+	Signed []byte
 }
 
 // Handler runs one job type. A BadJob error is a refusal; any other error a failure.
