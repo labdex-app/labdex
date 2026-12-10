@@ -8,7 +8,7 @@ the job queue with signed jobs, results, metrics and scheduled discovery.
   revoked key is refused, and a live link is closed within a second of the revoke. An agent running
   as root links only where the host allows root (``allow_root``), set by an administrator.
 - **Jobs:** one of agent.protocol.JOB_TYPES, never a command. Each is signed with the hub's
-  Ed25519 key (``<data>/agent-signing.key``); the agent pinned the public half at enrolment. A job
+  Ed25519 key, kept in the sealed vault (see signing_key); the agent pinned the public half at enrolment. A job
   that changes the host needs its capability switched on here (administrators) and in the host's
   own agent.conf.
 - **Audit:** enrolment, revocation, capability changes, every job and its outcome are in the
@@ -77,39 +77,149 @@ def _hash(secret: str) -> str:
 
 
 # ----------------------------------------------------------------------------- the signing key
+# The key decides what every agent runs, so it is kept like the Ansible SSH CA: in the sealed vault,
+# and labdex signs only while the vault is unsealed. Where to find it, first match:
+#   1. LABDEX_AGENT_SIGNING_KEY_FILE: a PEM file mounted read-only from outside the data folder;
+#   2. the vault at labdex/agent-signing-key, once the vault is set up. An older plain
+#      <data>/agent-signing.key moves in the first time the vault is unsealed (same key: the agents
+#      keep their pinned public key) and the file is removed;
+#   3. no vault yet: <data>/agent-signing.key as before, with a warning on the Agents page.
+VAULT_PATH = "labdex/agent-signing-key"
+
+
+class SigningUnavailable(Exception):
+    """No job can be signed now (the vault is sealed, or the key is missing); the text says why."""
+
+
 def _key_path() -> Path:
     return Path(current_app.config["LABDEX_DATA_DIR"]) / "agent-signing.key"
 
 
-def signing_key():
-    """The hub's Ed25519 key for signing jobs, made once in the data folder (mode 0600)."""
+def _pem(key) -> str:
+    from cryptography.hazmat.primitives import serialization
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+
+
+def _load(pem: bytes):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    cached = current_app.extensions["labdex"].get("agent_signing_key")
-    if cached is not None:
-        return cached
-    path = _key_path()
-    if path.exists():
-        key = serialization.load_pem_private_key(path.read_bytes(), password=None)
-    else:
-        key = Ed25519PrivateKey.generate()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:  # another process made it first: use that one
-            return signing_key()
-        with os.fdopen(fd, "wb") as f:
-            f.write(pem)
-    current_app.extensions["labdex"]["agent_signing_key"] = key
+    key = serialization.load_pem_private_key(pem, password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise SigningUnavailable("the job-signing key must be an Ed25519 key (the agents pinned one)")
     return key
 
 
-def public_key() -> str:
+def signing_store() -> str:
+    """Where the key is kept: file (LABDEX_AGENT_SIGNING_KEY_FILE), vault, or plain (in the data folder)."""
+    from . import keyvault
+    if current_app.config.get("LABDEX_AGENT_SIGNING_KEY_FILE"):
+        return "file"
+    return "vault" if keyvault.status()["initialized"] else "plain"
+
+
+def signing_status() -> dict:
+    """For the Agents page: where the key is, and whether jobs can be signed right now."""
+    from . import keyvault
+    where = signing_store()
+    ready = where != "vault" or not keyvault.status()["sealed"]
+    return {"store": where, "ready": ready, "plain_file": _key_path().exists()}
+
+
+def _from_vault(actor: str):
+    from . import keyvault
+    from .models import VaultEntry
+    e = db.session.scalar(db.select(VaultEntry).where(VaultEntry.path == VAULT_PATH))
+    if e is not None:
+        return _load(keyvault.read(e)["private_key"].encode())
+    path = _key_path()
+    if path.exists():
+        key, how = _load(path.read_bytes()), "moved from the data folder into the vault"
+    elif db.session.scalar(db.select(Agent.id).where(Agent.revoked_at.is_(None)).limit(1)) is not None:
+        # a new key would make every enrolled agent refuse its jobs: better to say so
+        raise SigningUnavailable(f"the job-signing key is missing from the vault ({VAULT_PATH}): restore it from a "
+                                 "backup, or enrol the agents again")
+    else:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key, how = Ed25519PrivateKey.generate(), "made"
+    keyvault.create(VAULT_PATH, {"private_key": _pem(key), "public_key": protocol.b64(_raw_public(key))}, actor,
+                    description="Signs every job labdex sends to its host agents. Made by labdex; the agents pinned its public key.")
+    audit.record("create", "secret", VAULT_PATH, None, {"path": VAULT_PATH, "fields": ["private_key", "public_key"]},
+                 summary=f"agent job-signing key {how}")
+    db.session.commit()
+    if path.exists():
+        # the vault has it now; overwrite before unlinking, so the plain copy doesn't linger on disk
+        size = path.stat().st_size
+        with open(path, "r+b") as f:
+            f.write(os.urandom(size))
+            f.flush()
+            os.fsync(f.fileno())
+        path.unlink()
+    return key
+
+
+def _from_plain():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    path = _key_path()
+    if path.exists():
+        return _load(path.read_bytes())
+    key = Ed25519PrivateKey.generate()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:  # another process made it first: use that one
+        return _load(path.read_bytes())
+    with os.fdopen(fd, "w") as f:
+        f.write(_pem(key))
+    return key
+
+
+def signing_key(actor: str = "labdex"):
+    """The hub's Ed25519 key for signing jobs. Raises SigningUnavailable while the vault is sealed."""
+    from . import keyvault
+    ext = current_app.extensions["labdex"]
+    where = signing_store()
+    sealed = where == "vault" and keyvault.status()["sealed"]
+    cached = ext.get("agent_signing_key")
+    if cached is not None and cached[0] == where and not sealed:
+        return cached[1]
+    ext.pop("agent_signing_key", None)  # sealed again: forget it, like the vault forgets its key
+    if where == "file":
+        try:
+            key = _load(Path(current_app.config["LABDEX_AGENT_SIGNING_KEY_FILE"]).read_bytes())
+        except OSError as e:
+            raise SigningUnavailable(f"LABDEX_AGENT_SIGNING_KEY_FILE can't be read: {e.strerror}") from None
+    elif where == "vault":
+        if sealed:
+            raise SigningUnavailable("the vault is sealed: labdex signs agent jobs only while it is unsealed")
+        try:
+            key = _from_vault(actor)
+        except keyvault.Sealed:
+            raise SigningUnavailable("the vault is sealed: labdex signs agent jobs only while it is unsealed") from None
+        except keyvault.VaultError as e:
+            raise SigningUnavailable(f"the job-signing key: {e}") from None
+    else:
+        key = _from_plain()
+    ext["agent_signing_key"] = (where, key)
+    ext["agent_signing_public"] = protocol.b64(_raw_public(key))
+    return key
+
+
+def _raw_public(key) -> bytes:
     from cryptography.hazmat.primitives import serialization
-    raw = signing_key().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    return protocol.b64(raw)
+    return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def public_key() -> str:
+    """The public half the agents pin at enrolment. Kept in this process's memory once the key was
+    loaded, so enrolment works while the vault is sealed again; never read from the database, where
+    someone who can write it could swap in a key of their own."""
+    try:
+        return protocol.b64(_raw_public(signing_key()))
+    except SigningUnavailable:
+        cached = current_app.extensions["labdex"].get("agent_signing_public")
+        if cached:
+            return cached
+        raise
 
 
 # ----------------------------------------------------------------------------- enrolment
@@ -134,6 +244,11 @@ def enrol(token: str, info: dict, address: str = "") -> tuple[Agent, str]:
         raise AgentError("unknown, used or expired enrolment token")
     if store.find_host(t.host) is None:
         raise AgentError("the host of this token is gone")
+    # check and use in one statement: two requests racing with the same token can't both win
+    used = db.session.execute(db.update(AgentToken).where(AgentToken.id == t.id, AgentToken.used_at.is_(None))
+                              .values(used_at=now).execution_options(synchronize_session=False))
+    if used.rowcount != 1:
+        raise AgentError("unknown, used or expired enrolment token")
     t.used_at = now
     actor = (f"agent:{t.host}", "agent")
     for old in db.session.scalars(db.select(Agent).where(Agent.host == t.host, Agent.revoked_at.is_(None))):
@@ -151,6 +266,8 @@ def enrol(token: str, info: dict, address: str = "") -> tuple[Agent, str]:
             cert, a.cert_sha256, a.cert_not_after = agent_pki.issue(info["csr"], agent_id)
         except agent_pki.CertError as e:
             raise AgentError(str(e)) from None
+        # required: the link can only ever come with it, so it is pinned from the start
+        a.cert_pinned = agent_pki.mode() == "required"
     elif agent_pki.mode() == "required":
         raise AgentError("this labdex requires a client certificate: use an agent that sends a certificate request")
     db.session.add(a)
@@ -177,8 +294,13 @@ def renew_cert(a: Agent, csr: str) -> str:
 
 
 def cert_seen(a: Agent, der: bytes | None) -> None:
-    """The link presented a certificate that checked out (or none, in optional mode)."""
+    """The link presented a certificate that checked out (or none, in optional mode). Once it has,
+    the agent must present it on every link (agent_pki.check)."""
     a.link_cert = der is not None
+    if der is not None and not a.cert_pinned:
+        a.cert_pinned = True
+        audit.record("cert", "agent", a.host, actor=(f"agent:{a.host}", "agent"),
+                     summary=f"agent {a.id} linked with its client certificate: required on every link from now on")
     if der is not None and hashlib.sha256(der).hexdigest() == a.cert_sha256:
         a.cert_prev_sha256 = ""  # the renewal arrived: the old certificate is done
 
@@ -735,7 +857,7 @@ def to_dict(a: Agent, now=None) -> dict:
             "host_allow": list(a.host_allow or []), "discovery_every": a.discovery_every, "patches_every": a.patches_every,
             "facts": a.facts or {}, "metrics": a.metrics or {},
             "tls": (a.link_tls or {}) if linked(a, now) else {}, "pq_mode": pq_mode(),
-            "cert": {"mode": agent_pki.mode(), "issued": bool(a.cert_sha256), "sha256": a.cert_sha256,
+            "cert": {"mode": agent_pki.mode(), "issued": bool(a.cert_sha256), "sha256": a.cert_sha256, "pinned": a.cert_pinned,
                      "not_after": _iso(a.cert_not_after), "on_link": bool(a.link_cert and linked(a, now))}}
 
 

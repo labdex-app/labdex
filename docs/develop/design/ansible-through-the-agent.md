@@ -71,7 +71,7 @@ that, is reviewed far more than anything we would write, and keeps the agent a d
 
 | Secret | Where | Used for |
 | --- | --- | --- |
-| Job signing key (exists) | `<data>/agent-signing.key` | signing `ansible.session` and every other job |
+| Job signing key (exists) | the vault, `labdex/agent-signing-key` (a plain `<data>/agent-signing.key` only without a vault) | signing `ansible.session` and every other job |
 | Agent CA (exists) | `<data>/agent-ca.*` | the link's mTLS |
 | **SSH user CA** (new, Ed25519) | in the vault (D3) | signing per-run SSH certificates |
 | Vault entries (exist) | the vault | `{$secret: …}` in feature and host variables |

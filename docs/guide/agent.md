@@ -138,7 +138,7 @@ Debian 12 with systemd 252.
 | `ansible.run` | `ansible`, and a root agent | run a playbook from the site's git repository on this host |
 | `ansible.session` | `ansible`, Go agent only | let labdex reach this host's sshd through the link for one Ansible run ([below](#ansible-through-the-agent)) |
 
-Every job is signed with labdex's own key (`<data>/agent-signing.key`). The agent saved the public
+Every job is signed with labdex's own key (see [the job-signing key](#the-job-signing-key)). The agent saved the public
 half when it enrolled. It runs a job only when all of these hold:
 
 - the signature is good;
@@ -150,11 +150,33 @@ half when it enrolled. It runs a job only when all of these hold:
 
 A job that fails a check is refused, and the refusal goes back to labdex.
 
+### The job-signing key
+
+The key decides what every agent runs, so labdex keeps it like the Ansible SSH CA: in the
+[vault](vault.md), as `labdex/agent-signing-key`, and signs jobs only while the vault is unsealed.
+After a restart, jobs wait (and expire after ten minutes) until an administrator unseals it; the
+Agents page says so. Enrolment hands out the public half it remembers from the last unseal, or
+needs the vault unsealed once.
+
+- **An older install** kept it as `<data>/agent-signing.key`. The first time the vault is
+  unsealed, labdex moves that key into the vault and overwrites and removes the file. It is the same
+  key, so the agents keep working.
+- **No vault yet:** the key stays a plain file in the data folder, and the Agents page warns.
+- **From a file** instead: `LABDEX_AGENT_SIGNING_KEY_FILE` names a PEM file (Ed25519, PKCS#8)
+  mounted read-only from outside the data folder, for example a Docker secret.
+
+Don't delete the vault entry: enrolled agents pinned its public key and refuse jobs signed with
+any other. Without it labdex stops signing and says so, rather than make a new key; restore it from
+a backup, or enrol the agents again.
+
 **Discovery** and **update reports** run on a schedule (every hour and every six hours by
 default, changeable on the Agent tab, `0` turns them off) and on demand. Discovered ports go to the
 **Discovery** page (source `agent`) for each of the host's addresses they listen on; ports that
 listen only on loopback stay on the host's Agent tab. Passwords, tokens and keys in command lines
-are masked before they leave the host (`--password ***`, `DB_PASS=***`, `https://user:***@…`).
+are masked before they leave the host (`--password ***`, `DB_PASS=***`, `https://user:***@…`),
+and so are the short password flags of tools that have them (`mysql -p***`, `sshpass -p ***`,
+`redis-cli -a ***`, `curl -u user:***`, `smbclient -U user%***`). A secret passed any other way,
+for example as a bare argument, still shows: keep secrets in files or the environment.
 
 **Ansible** runs never carry a playbook or a command. labdex packs the folder that holds the playbook
 from the site's git working copy at its current commit (a `.tar.gz`, at most 8 MB). It sends the
@@ -250,12 +272,21 @@ makes the key and the certificate worthless at once, so there is no revocation l
 
 | | |
 | --- | --- |
-| `optional` (default) | agents get certificates; a certificate that is presented must be right, but a link without one still works |
-| `required` | no link and no enrolment without a certificate. Switch to it once the Agent tab shows *used on this link* for your agents |
+| `required` | no link and no enrolment without a certificate. The default on a new install |
+| `optional` | agents get certificates; a certificate that is presented must be right, but an agent that never linked with its certificate still links without one. The default where agents were enrolled before this rule came in, so an upgrade locks none of them out |
 | `off` | keys only |
 
-`optional` doesn't protect against a stolen key: only `required` does. The Agent tab shows the
-certificate's expiry and whether the current link presented it.
+A certificate is **sticky**: once an agent has linked with its certificate, labdex refuses any
+later link of that agent without it, in `optional` mode too, and signs a new certificate only on
+a link that presented the current (or, during a renewal, the previous) one. Someone with a stolen
+key alone can neither link nor get a certificate of their own. If a proxy stops passing
+certificates on, those agents stay away until it does again; **Reroll key** gives a host a fresh
+start.
+
+`optional` still lets an agent whose certificate never reached labdex link on its key alone. The
+Agents page warns while the mode isn't `required` and counts the links without a certificate;
+switch to `required` once every agent shows *used*. The Agent tab shows the certificate's expiry
+and whether the current link presented it.
 
 The certificate has to reach labdex from whoever terminates TLS:
 

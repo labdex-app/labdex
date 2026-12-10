@@ -32,7 +32,13 @@ sudo sh install.sh --url https://lantern.example.net --token <one-time token> \
 
 This adds `ssh_keys` to `allow` and `ssh_users = admin deploy` to `/etc/labdex-agent/agent.conf`,
 makes `/etc/ssh/labdex`, writes `/etc/ssh/sshd_config.d/05-labdex-keys.conf`, checks it with
-`sshd -t` (and puts the old state back if that fails) and reloads sshd.
+`sshd -t` (and puts the old state back if that fails) and reloads sshd. Right after enrolment it
+pins labdex's job-signing key and the agent's id in root-owned `/etc/labdex-agent/hub.json`
+(`labdex-agent pin-hub`): the root side checks every apply against them.
+
+A host set up before the root side checked signatures refuses applies ("no pinned hub key") until
+you run the install command again (**Reroll key** on the Agent tab), or `sudo labdex-agent
+pin-hub` once on a host you trust as it is.
 
 `--ssh-keys-only` makes sshd read **only** labdex's files, not `~/.ssh/authorized_keys`: then labdex
 decides who logs in. Set and apply a break-glass key first, and check that you can log in with it.
@@ -78,6 +84,10 @@ An apply never removes a host's break-glass key. It can only replace it with a n
 
 - It writes only `/etc/ssh/labdex` and only for the users in `ssh_users`; the root side checks
   `agent.conf` again, whatever the job says.
+- The root side gets labdex's signed job, not a list of keys, and checks the signature, the
+  agent id, the expiry and that it is newer than the last apply itself. The agent's own user (which
+  also reads process lists and container data) can pass a job on, but can't write keys of its own
+  or replay an older apply.
 - A host editor can see a host's key state and ask for a report. Keys, grants, break-glass keys
   and applies are for administrators, and each is in the history.
 - With `--ssh-keys-only`, whoever is an administrator in labdex decides who logs in to that host.

@@ -13,7 +13,7 @@ and leave the writes off: the agent then only reads, and you can take it all bac
   certificate is from your own CA, copy that CA's certificate to the host for `--ca-file`.
 - **A reverse proxy in front of labdex** must pass WebSockets through for `/api/agents/link`.
   For client certificates, set it up as in [Client certificates](agent.md#client-certificates)
-  first, or leave `LABDEX_AGENT_MTLS` at `optional` for the trial.
+  first, or set `LABDEX_AGENT_MTLS=optional` for the trial (a new install defaults to `required`).
 - **Outgoing only:** the host opens one connection to labdex. Open no port on the host.
 
 ## Rehearse it first (optional)

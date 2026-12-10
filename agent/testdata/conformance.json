@@ -413,6 +413,162 @@
    "out": [
     "nginx: master process /usr/sbin/nginx"
    ]
+  },
+  {
+   "argv": [
+    "/usr/bin/mysql",
+    "-uroot",
+    "-phunter2",
+    "-P",
+    "3306",
+    "app"
+   ],
+   "out": [
+    "/usr/bin/mysql",
+    "-uroot",
+    "-p***",
+    "-P",
+    "3306",
+    "app"
+   ]
+  },
+  {
+   "argv": [
+    "mysqldump",
+    "-p",
+    "app"
+   ],
+   "out": [
+    "mysqldump",
+    "-p",
+    "app"
+   ]
+  },
+  {
+   "argv": [
+    "sshpass",
+    "-p",
+    "hunter2",
+    "ssh",
+    "-p",
+    "2222",
+    "admin@host.example.com"
+   ],
+   "out": [
+    "sshpass",
+    "-p",
+    "***",
+    "ssh",
+    "-p",
+    "2222",
+    "admin@host.example.com"
+   ]
+  },
+  {
+   "argv": [
+    "sshpass",
+    "-phunter2",
+    "ssh",
+    "host"
+   ],
+   "out": [
+    "sshpass",
+    "-p***",
+    "ssh",
+    "host"
+   ]
+  },
+  {
+   "argv": [
+    "redis-cli",
+    "-a",
+    "hunter2",
+    "-p",
+    "6379"
+   ],
+   "out": [
+    "redis-cli",
+    "-a",
+    "***",
+    "-p",
+    "6379"
+   ]
+  },
+  {
+   "argv": [
+    "mongosh",
+    "-u",
+    "admin",
+    "-p",
+    "hunter2"
+   ],
+   "out": [
+    "mongosh",
+    "-u",
+    "admin",
+    "-p",
+    "***"
+   ]
+  },
+  {
+   "argv": [
+    "curl",
+    "-u",
+    "bob:pw",
+    "https://example.com"
+   ],
+   "out": [
+    "curl",
+    "-u",
+    "bob:***",
+    "https://example.com"
+   ]
+  },
+  {
+   "argv": [
+    "curl",
+    "-ubob:pw",
+    "--user=alice:pw2",
+    "-u",
+    "token-only",
+    "https://example.com"
+   ],
+   "out": [
+    "curl",
+    "-ubob:***",
+    "--user=alice:***",
+    "-u",
+    "token-only",
+    "https://example.com"
+   ]
+  },
+  {
+   "argv": [
+    "smbclient",
+    "//nas/share",
+    "-U",
+    "bob%pw"
+   ],
+   "out": [
+    "smbclient",
+    "//nas/share",
+    "-U",
+    "bob%***"
+   ]
+  },
+  {
+   "argv": [
+    "myapp",
+    "-p",
+    "8080",
+    "-phello"
+   ],
+   "out": [
+    "myapp",
+    "-p",
+    "8080",
+    "-phello"
+   ]
   }
  ],
  "signing": {

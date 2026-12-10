@@ -54,7 +54,10 @@ const rows = computed(() => {
 const { page, rows: paged } = usePaged(rows, { resetOn: [q, filter] })
 const certUntil = (a) => (a.cert?.not_after ? new Date(a.cert.not_after) : null)
 const certDays = (a) => (certUntil(a) ? Math.floor((certUntil(a) - Date.now()) / 86400e3) : null)
-const mode = computed(() => agents.value[0]?.cert?.mode || '')
+const mode = computed(() => query.data.value?.mtls?.mode || agents.value[0]?.cert?.mode || '')
+// what a stolen agent key could still do here: link without a certificate, or jobs signed with a plain key file
+const noCert = computed(() => agents.value.filter((a) => a.linked && ['unused', 'none'].includes(certState(a))))
+const signing = computed(() => query.data.value?.signing || null)
 </script>
 
 <template>
@@ -65,6 +68,22 @@ const mode = computed(() => agents.value[0]?.cert?.mode || '')
       <span class="grow"></span>
       <input v-model="q" type="search" placeholder="Search hosts, OS, version" aria-label="Search agents">
     </div>
+
+    <p v-if="mode && mode !== 'required' && agents.length" class="warnbox small mb-3">
+      Client certificates are <b class="mono">{{ mode }}</b>, so a stolen agent key can link without one<template v-if="noCert.length">:
+      {{ noCert.length }} linked {{ noCert.length === 1 ? 'agent presents' : 'agents present' }} no certificate</template>.
+      An agent that linked with its certificate once must present it every time. Set
+      <a href="https://labdex-app.github.io/labdex/guide/agent/#client-certificates" target="_blank" rel="noopener">LABDEX_AGENT_MTLS=required</a>
+      once every agent shows <i>used</i>.
+    </p>
+    <p v-if="signing && signing.store === 'plain'" class="warnbox small mb-3">
+      The job-signing key, which decides what every agent runs, is a plain file in the data folder.
+      <RouterLink to="/vault">Set up the vault</RouterLink> and unseal it: labdex moves the key in and removes the file.
+    </p>
+    <p v-else-if="signing && !signing.ready" class="warnbox small mb-3">
+      The vault is sealed, so labdex can't sign agent jobs: they wait until an administrator
+      <RouterLink to="/vault">unseals it</RouterLink>.
+    </p>
 
     <div class="kpis">
       <button v-for="[k, label, , tone, sub] in TILES" :key="k" class="kpi" :class="[k, tone && `t-${tone}`, { on: filter === k }]" :aria-pressed="filter === k" @click="filter = filter === k ? '' : k">

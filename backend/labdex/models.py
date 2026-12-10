@@ -1141,6 +1141,8 @@ class Agent(db.Model):
     cert_prev_sha256: Mapped[str] = mapped_column(String(64), default="")
     cert_not_after: Mapped[datetime | None] = mapped_column()
     link_cert: Mapped[bool] = mapped_column(default=False)  # the current link presented the certificate
+    # it linked with its certificate once: from then on every link must (agent_pki.check)
+    cert_pinned: Mapped[bool] = mapped_column(default=False)
     # what the current link's TLS handshake settled on, as the agent saw it (hello's tls):
     # version, group, cipher, pq. The agent's view, so it covers a proxy in front of labdex too.
     link_tls: Mapped[dict] = mapped_column(JSONValue, default=dict)

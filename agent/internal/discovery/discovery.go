@@ -31,16 +31,89 @@ var (
 	urlUserinfo  = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]*:)[^@/\s]+@`)
 )
 
+// Short flags that carry a password for known tools, where the generic rules can't tell them from a
+// port: mysql -pSECRET, sshpass -p SECRET, redis-cli -a SECRET. Joined only: -p alone makes mysql ask.
+var (
+	joinedPassword = map[string]string{}
+	passwordFlag   = map[string]string{"sshpass": "-p", "redis-cli": "-a", "mongo": "-p", "mongosh": "-p",
+		"mongodump": "-p", "mongorestore": "-p", "mongoexport": "-p", "mongoimport": "-p"}
+	// user:password (curl -u) and user%password (smbclient -U)
+	userPassword = map[string][2]string{"curl": {"-u", ":"}, "smbclient": {"-U", "%"}}
+)
+
+func init() {
+	for _, t := range []string{"mysql", "mysqldump", "mysqladmin", "mysqlimport", "mysqlcheck", "mysqlshow",
+		"mysqlpump", "mysqlbinlog", "mariadb", "mariadb-dump", "mariadb-admin", "mariadb-import",
+		"mariadb-check", "mariadb-show"} {
+		joinedPassword[t] = "-p"
+	}
+}
+
+// toolName is the program's name without its folder ("" for a process title like "nginx: master").
+func toolName(argv0 string) string {
+	if strings.ContainsAny(argv0, " :") {
+		return ""
+	}
+	return argv0[strings.LastIndex(argv0, "/")+1:]
+}
+
+func maskUser(v, sep string) string {
+	if i := strings.Index(v, sep); i >= 0 {
+		return v[:i+len(sep)] + Mask
+	}
+	return v
+}
+
 // Redact masks secrets in a command line: the value after a secret flag, in a secret assignment,
-// in a URL's user info.
+// in a URL's user info, and the password flags of the tools above.
 func Redact(argv []string) []string {
 	out := make([]string, 0, len(argv))
-	hideNext := false
-	for _, a := range argv {
+	hideNext, userNext := false, ""
+	tool := ""
+	if len(argv) > 0 {
+		tool = toolName(argv[0])
+	}
+	for i, a := range argv {
 		if hideNext {
 			out = append(out, Mask)
 			hideNext = false
 			continue
+		}
+		if userNext != "" {
+			out = append(out, maskUser(a, userNext))
+			userNext = ""
+			continue
+		}
+		if i > 0 && tool != "" {
+			if f, ok := joinedPassword[tool]; ok && strings.HasPrefix(a, f) && len(a) > len(f) {
+				out = append(out, f+Mask)
+				continue
+			}
+			if f, ok := passwordFlag[tool]; ok && strings.HasPrefix(a, f) {
+				tool = "" // one password: sshpass -p x ssh -p 2222 keeps ssh's port
+				if a == f {
+					out = append(out, a)
+					hideNext = true
+				} else {
+					out = append(out, f+Mask)
+				}
+				continue
+			}
+			if up, ok := userPassword[tool]; ok {
+				long := "--user"
+				switch {
+				case a == up[0] || a == long:
+					out = append(out, a)
+					userNext = up[1]
+					continue
+				case strings.HasPrefix(a, long+"="):
+					out = append(out, long+"="+maskUser(a[len(long)+1:], up[1]))
+					continue
+				case strings.HasPrefix(a, up[0]) && len(a) > len(up[0]) && !strings.HasPrefix(a, "--"):
+					out = append(out, up[0]+maskUser(a[len(up[0]):], up[1]))
+					continue
+				}
+			}
 		}
 		if m := secretFlag.FindStringSubmatchIndex(a); m != nil {
 			if m[4] < 0 { // no =value
