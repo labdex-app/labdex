@@ -45,6 +45,7 @@ DEFAULT_AREAS = [
 ]
 
 STATUSES = ["active", "planned", "legacy", "offline"]
+NETWORK_ROLES = ["lan", "transit", "loopback", "wan", "overlay"]
 ALIAS_TYPES = ["host", "network", "port", "mac", "url", "external"]
 ALIAS_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
 FUN_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")

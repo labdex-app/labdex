@@ -80,7 +80,7 @@ def save_item(rack: Rack, data: dict, existing: RackItem | None = None) -> RackI
 
 
 def to_dict(r: Rack, with_hosts=False, can_see=None) -> dict:
-    d = {"uid": r.uid, "name": r.name, "site": r.site or "", "units": r.units, "description": r.description or "", "position": r.position}
+    d = {"uid": r.uid, "name": r.name, "room": r.room or "", "units": r.units, "description": r.description or "", "position": r.position}
     if with_hosts:
         hosts = db.session.scalars(db.select(Host).where(Host.rack_id == r.id).order_by(Host.rack_unit.desc())).all()
         d["hosts"] = [{"name": h.name, "uid": h.uid, "fun": h.fun or "", "status": h.status, "zone": h.zone, "function": h.function,
@@ -117,7 +117,7 @@ def save(data: dict, existing: Rack | None = None) -> Rack:
         raise store.ValidationError(errors)
     r = existing or Rack(position=(db.session.scalar(db.select(db.func.max(Rack.position))) or 0) + 1)
     r.name, r.units = name, units
-    r.site = str(data.get("site") or "").strip()[:64]
+    r.room = str(data.get("room") or data.get("site") or "").strip()[:64]  # "site": the name before 1.27
     r.description = str(data.get("description") or "")[:2000]
     if existing is None:
         db.session.add(r)

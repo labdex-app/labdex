@@ -41,7 +41,7 @@ there and what the zone policy lets in and out.
 ## Racks
 
 Inventory › Racks draws every rack as an elevation, front and rear side by side, unit 1 at
-the bottom, grouped by site (a room, a building). Click a free unit to put a host there
+the bottom, grouped by room (a room, a building; in files `room:`, which older files call `site:`). Click a free unit to put a host there
 (its height comes from the host's **Size**, in units (U, HE), set on its Overview), or a
 panel: a patch panel, cable management, a blank panel, a shelf, a PDU, with a label and a
 description ("24 × Cat6 to the office"). Each sits on the front, the rear or through the

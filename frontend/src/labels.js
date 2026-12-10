@@ -32,7 +32,7 @@ export function hostLabel(h, base) {
 }
 
 export function rackLabel(r, base) {
-  return { key: `r:${r.uid || r.name}`, title: r.name, sub: r.site || '', lines: [r.units ? `${r.units} U` : ''].filter(Boolean),
+  return { key: `r:${r.uid || r.name}`, title: r.name, sub: r.room || '', lines: [r.units ? `${r.units} U` : ''].filter(Boolean),
     url: `${base}/racks?rack=${r.uid || ''}` }
 }
 

@@ -329,7 +329,7 @@ const zoneOf = (i) => netByName(i.network)?.zone || ''
 // Zone first, then segment: offer networks of the host's zone (plus whatever is already chosen).
 // Without a zone yet, every network: the first one picked gives the zone.
 // only networks of the host's site; within it, those of its zone unless "all" is ticked
-const siteNets = computed(() => networks.value.filter((n) => !n.site || !form.site || n.site === form.site))
+const siteNets = computed(() => networks.value.filter((n) => !n.site || !form.site || n.site === form.site || (state.meta.sites || []).some((s) => s.shared && s.code === n.site)))
 const netsFor = (iface) => siteNets.value.filter((n) => allNets.value || !form.zone || n.zone === form.zone || n.name === iface.network)
 const otherZoneNets = computed(() => form.zone ? siteNets.value.filter((n) => n.zone !== form.zone).length : 0)
 // VIPs
@@ -767,7 +767,7 @@ const nameHint = computed(() => `<category>-<type>-<role>-<nn>, categories: ${st
                      :hint="form.rack ? 'Unit: the lowest one it takes, 1 at the bottom' : 'Racks are made on the Racks page'">
                 <div class="rackrow">
                   <select v-model="form.rack" aria-label="Rack"><option value="">— not in a rack —</option>
-                    <option v-for="r in rackList" :key="r.uid" :value="r.name">{{ r.name }}{{ r.site ? ` (${r.site})` : '' }}</option></select>
+                    <option v-for="r in rackList" :key="r.uid" :value="r.name">{{ r.name }}{{ r.room ? ` (${r.room})` : '' }}</option></select>
                   <template v-if="form.rack">
                     <input :value="form.rack_unit ?? ''" type="number" min="1" placeholder="U" aria-label="Unit" class="mono"
                            @input="form.rack_unit = $event.target.value === '' ? null : Number($event.target.value)">

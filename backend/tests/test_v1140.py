@@ -59,10 +59,10 @@ def test_rack_rules(admin, make_user):
 
 
 def test_racks_survive_export_and_import(admin):
-    r = rack(admin, name="R2", units=24, site="Garage")
+    r = rack(admin, name="R2", units=24, room="Garage")
     admin.put(f"/api/racks/{r['uid']}/hosts/net-sw-core-01", json={"unit": 24, "height": 1, "face": "rear"})
     data = inventory.export_dict()
-    assert data["racks"] == [{"name": "R2", "site": "Garage", "units": 24}]
+    assert data["racks"] == [{"name": "R2", "room": "Garage", "units": 24}]
     sw = next(h for h in data["hosts"] if h["name"] == "net-sw-core-01")
     assert (sw["rack"], sw["rack_unit"], sw["rack_face"]) == ("R2", 24, "rear")
     assert "rack" not in next(h for h in data["hosts"] if h["name"] == "srv-vm-dns-01")

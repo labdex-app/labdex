@@ -48,7 +48,7 @@ def norm_mac(mac: str) -> str:
 # ===================================================================== networks
 def network_to_dict(n: Network, with_stats=False) -> dict:
     d = {
-        "name": n.name, "site": n.site, "vlan": n.vlan, "zone": n.zone, "prefix4": n.prefix4, "prefix6": n.prefix6,
+        "name": n.name, "site": n.site, "role": n.role or "lan", "vlan": n.vlan, "zone": n.zone, "prefix4": n.prefix4, "prefix6": n.prefix6,
         "gateway4": n.gateway4, "dhcp_start": n.dhcp_start, "dhcp_end": n.dhcp_end,
         "in_dns": n.in_dns, "dns_zone": n.dns_zone or "", "notes": n.notes,
         "prefixes": [prefix_to_dict(p) for p in n.prefixes],
@@ -89,12 +89,16 @@ def save_network(data: dict, existing: Network | None = None) -> Network:
     if naming.parse_zone(zone) is None:
         e.add("zone", f"unknown zone '{zone}'")
 
+    role = _s(data, "role").lower() or (existing.role if existing is not None and "role" not in data else "") or "lan"
+    if role not in naming.NETWORK_ROLES:
+        e.add("role", f"one of {', '.join(naming.NETWORK_ROLES)}")
+
     from . import sites
     site = sites.resolve(data.get("site"), existing.site if existing is not None else None)
     if not sites.exists(site):
         e.add("site", f"unknown site '{site}'")
     elif existing is not None and site != existing.site:
-        others = sorted({i.host.name for i in existing.interfaces if i.host.site != site})
+        others = sorted({i.host.name for i in existing.interfaces if not sites.network_open_to(site, i.host.site)})
         if others:
             e.add("site", f"hosts of site {existing.site} have addresses here ({', '.join(others[:3])}{', …' if len(others) > 3 else ''}); move them first")
 
@@ -105,7 +109,7 @@ def save_network(data: dict, existing: Network | None = None) -> Network:
     e.raise_if_any()
 
     n = existing or Network()
-    n.name, n.vlan, n.zone, n.site = name, vlan, zone, site
+    n.name, n.vlan, n.zone, n.site, n.role = name, vlan, zone, site, role
     # the old single-prefix fields mirror the first prefix of each family (everything else reads them)
     first4 = next((p for p in prefixes if p["family"] == 4), None)
     first6 = next((p for p in prefixes if p["family"] == 6 and p["prefix"]), None)
@@ -519,7 +523,7 @@ def save_host(data: dict, existing: Host | None = None) -> Host:
             net = db.session.scalar(db.select(Network).where(Network.name == _s(raw, "network")))
             if net is None:
                 e.add(f"{f}.network", f"unknown network '{_s(raw, 'network')}'")
-            elif net.site != site:
+            elif not sites.network_open_to(net.site, site):
                 e.add(f"{f}.network", f"network '{net.name}' belongs to site {net.site}, this host to {site}")
         ip4, ip6, mac = _s(raw, "ip4"), _s(raw, "ip6"), _s(raw, "mac")
         if ip4:

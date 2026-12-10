@@ -49,6 +49,18 @@ Backups (and the demo) work for **every site**. A plugin can ask for that in its
 
 Plugins can read their site as `self.ctx.site`; `self.ctx.inventory.sites()` lists all of them.
 
+## Shared sites: a mesh across sites
+
+A site marked **Shared** lends its networks to every site: hosts of any site can have an
+address in them. Use one for a mesh VPN that connects the others, such as a `global` site with
+networks `netbird` and `tailscale`. Each site's outputs (DNS, aliases, inventory) see the
+shared networks too; the networks are listed once, in the shared site's own file. A site stays
+shared while other sites' hosts use its networks.
+
+A network also has a **role** that says what it is: `lan`, `transit` (between routers),
+`loopback`, `wan` (uplinks, public addresses) or `overlay` (a mesh VPN). The role is shown and
+exported; it doesn't change what labdex generates.
+
 ## Reaching across sites
 
 A site may *reference* another site's objects read-only. A custom alias that lists
