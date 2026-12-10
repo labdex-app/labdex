@@ -1147,6 +1147,7 @@ def test_signing_key_lives_in_the_vault(loaded, admin, tmp_path):
     db.session.commit()
     with pytest.raises(agents.SigningUnavailable, match="missing"):
         agents.signing_key()
+    keyvault.seal()  # the vault's key is this process's: don't hand it to the next test
 
 
 def test_signing_key_from_a_mounted_file(loaded, tmp_path):
@@ -1206,3 +1207,4 @@ def test_jobs_wait_while_the_vault_is_sealed(hub):
     keyvault.unseal("correct horse battery staple")
     wait(lambda: db.session.get(AgentJob, j.id).status == "succeeded")
     agent.stop()
+    keyvault.seal()  # the vault's key is this process's: don't hand it to the next test
