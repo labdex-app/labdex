@@ -32,14 +32,21 @@ onBeforeUnmount(() => Object.values(timers).forEach(clearTimeout))
 
 // ------------------------------------------------------------------ reveal
 let askFirst = props.reauth // the status said so: ask before trying, not after a refusal
-const confirmed = () => new Promise((resolve) => { pw.value = { password: '', error: '', then: resolve } })
+// how this user can confirm who they are: password, a code from their authenticator, single sign-on
+let methods = null
+async function ask(then, given) {
+  if (given) methods = given
+  if (!methods) methods = (await api.get('/api/vault').catch(() => ({}))).reauth_methods || ['password']
+  pw.value = { password: '', code: '', useCode: methods.includes('code') && !methods.includes('password'), error: '', then, methods }
+}
+const confirmed = () => new Promise((resolve) => ask(resolve))
 async function fetchValue(field, version) {
   if (askFirst) { await confirmed(); askFirst = false }
   try {
     return (await api.post(`/api/vault/entries/${props.uid}/reveal`, { field, version })).value
   } catch (x) {
     if (x instanceof ApiError && x.status === 403 && x.fields.password === 'reauth') { // confirm the password, then again
-      return new Promise((resolve) => { pw.value = { password: '', error: '', then: async () => resolve(await fetchValue(field, version)) } })
+      return new Promise((resolve) => ask(async () => resolve(await fetchValue(field, version)), x.errors[0]?.methods))
     }
     toast(x.message, 'error')
     return null
@@ -70,12 +77,13 @@ async function copy(field) {
 }
 async function sendPassword() {
   try {
-    await api.post('/api/auth/confirm', { password: pw.value.password })
+    await api.post('/api/auth/confirm', pw.value.useCode ? { code: pw.value.code } : { password: pw.value.password })
     const then = pw.value.then
     pw.value = null
     then()
-  } catch (x) { pw.value.error = x.fields?.password || x.message }
+  } catch (x) { pw.value.error = x.fields?.password || x.fields?.code || x.message }
 }
+const ssoAgain = () => `/api/auth/oidc/login?reauth=1&next=${encodeURIComponent(window.location.pathname + window.location.search)}`
 
 // ------------------------------------------------------------------ edit
 function startEdit() {
@@ -195,12 +203,22 @@ const stamp = (s) => (s ? new Date(s).toLocaleString() : '')
     </template>
   </Modal>
 
-  <Modal v-if="pw" title="Confirm your password" @close="pw = null">
+  <Modal v-if="pw" title="Confirm it's you" @close="pw = null">
     <p class="small muted m-0">Revealing a secret asks again every few minutes.</p>
-    <Field label="Password" :error="pw.error"><input v-model="pw.password" type="password" autocomplete="current-password" @keydown.enter="sendPassword"></Field>
+    <p v-if="!pw.methods.length" class="small">There's no way to confirm here yet: set up two-factor sign-in on your account page.</p>
+    <Field v-else-if="pw.useCode" label="Code from your authenticator" :error="pw.error">
+      <input v-model.trim="pw.code" inputmode="numeric" autocomplete="one-time-code" class="mono" @keydown.enter="sendPassword"></Field>
+    <Field v-else-if="pw.methods.includes('password')" label="Password" :error="pw.error">
+      <input v-model="pw.password" type="password" autocomplete="current-password" @keydown.enter="sendPassword"></Field>
+    <p class="small">
+      <button v-if="pw.methods.includes('code') && pw.methods.includes('password')" class="btn small ghost" @click="pw.useCode = !pw.useCode; pw.error = ''">
+        {{ pw.useCode ? 'Use your password' : 'Use a code instead' }}</button>
+      <a v-if="pw.methods.includes('oidc')" class="btn small ghost" :href="ssoAgain()">Sign in again with single sign-on</a>
+    </p>
     <template #foot>
       <button class="btn" @click="pw = null">Cancel</button>
-      <button class="btn primary" :disabled="!pw.password" @click="sendPassword">Confirm</button>
+      <button v-if="pw.methods.includes('password') || pw.methods.includes('code')" class="btn primary"
+        :disabled="pw.useCode ? !pw.code : !pw.password" @click="sendPassword">Confirm</button>
     </template>
   </Modal>
 </template>

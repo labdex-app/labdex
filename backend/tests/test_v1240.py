@@ -1,4 +1,5 @@
 """1.24: patch panels (pass-through ports) and cable traces; switch MAC tables; OIDC sign-in."""
+import pytest
 from .test_v03 import host, put_host
 from .test_v1170 import cable
 
@@ -139,6 +140,7 @@ def test_fdb_from_both_mibs():
         assert ("00:1a:2b:00:00:11", "ge-0/0/1", 30 if q else None) in rows and len(rows) == 5, rows  # the switch's own MAC left out
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_where_is_this_mac(admin):
     from .fakes import FakeSnmpAgent
     from .test_plugins import run

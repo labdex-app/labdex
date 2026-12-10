@@ -10,6 +10,8 @@ from .fakes import FakeKuma
 from .test_plugins import make_instance, run
 from .test_v03 import host, put_host
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 
 @pytest.fixture
 def kuma(loaded):

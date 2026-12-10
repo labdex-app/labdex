@@ -210,7 +210,7 @@ def _apply_channel(ch, d: dict) -> None:
     if not isinstance(integs, list):
         errs.append({"field": "integrations", "message": "a list of names"})
     clean, ferrs = coerce_fields(notify.KINDS[kind]["fields"], d.get("settings") or {}, ch.settings or {},
-                                 current_app.extensions["labdex"]["vault"])
+                                 current_app.extensions["labdex"]["vault"], f"notifications/{name or 'channel'}")
     errs += [{"field": f"settings.{e['field']}", "message": e["message"]} for e in ferrs]
     for k in ("server", "homeserver", "url"):
         if clean.get(k) and not str(clean[k]).startswith(("https://", "http://")):

@@ -66,8 +66,15 @@ def apply(t: JobTemplate, d: dict, registry, vault) -> list[dict]:
     params = d.get("params", t.params or {})
     clean = {}
     if action.get("params"):
-        clean, perrs = coerce_fields(action["params"], params if isinstance(params, dict) else {}, {}, vault)
+        clean, perrs = coerce_fields(action["params"], params if isinstance(params, dict) else {}, t.params or {}, vault,
+                                     f"templates/{name}")
         errs += [{"field": f"params.{e['field']}", "message": e["message"]} for e in perrs]
+        if t.id:  # the host, integration or action decide where the template's secrets go
+            from . import secretstore
+            moved = [k for k, was, now in (("host", t.host or "", host), ("integration", t.integration_id, integ.id), ("action", t.action, action_id))
+                     if was != now]
+            kept = secretstore.refs_in_settings(t.params or {}) & secretstore.refs_in_settings(clean)
+            errs += [{**e, "field": "params"} for e in secretstore.check_moved(kept, kept, moved, "params")]
     schedule = str(d.get("schedule", t.schedule or ""))
     if schedule not in ("", "every", "weekly"):
         errs.append({"field": "schedule", "message": "'', every or weekly"})

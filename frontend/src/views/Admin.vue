@@ -59,11 +59,12 @@ const newUserOpen = ref(false)
 async function createUser() {
   if (await call(() => api.post('/api/admin/users', nu), `Created ${nu.username}`)) { Object.assign(nu, { username: '', display_name: '', password: '', is_admin: false, groups: [] }); newUserOpen.value = false }
 }
-function startEditUser(u) { errors.value = {}; editUser.value = { ...u, groups: [...u.groups], password: '' } }
+function startEditUser(u) { errors.value = {}; editUser.value = { ...u, groups: [...u.groups], password: '', reset_mfa: false } }
 async function saveUser() {
   const u = editUser.value
   const body = { display_name: u.display_name, is_admin: u.is_admin, active: u.active, groups: u.groups }
   if (u.password) body.password = u.password
+  if (u.reset_mfa) body.reset_mfa = true
   if (await call(() => api.put(`/api/admin/users/${u.id}`, body), `Saved ${u.username}`)) editUser.value = null
 }
 async function deleteUser(u) {
@@ -186,7 +187,8 @@ const me = computed(() => state.auth.user.username)
               <tr v-for="u in users" :key="u.id" :class="{ faint: !u.active }">
                 <td><b>{{ u.display_name }}</b> <span v-if="u.username !== u.display_name" class="mono small faint">{{ u.username }}</span>
                   <span v-if="u.is_admin" class="tag">admin</span><span v-if="!u.active" class="tag">disabled</span>
-                  <span v-if="!u.has_password" class="tag" title="Signs in through SSO only">sso</span></td>
+                  <span v-if="!u.has_password" class="tag" title="Signs in through SSO only">sso</span>
+                  <span v-if="u.mfa" class="tag" title="Signs in with a code from an authenticator too">2FA</span></td>
                 <td class="small">{{ u.groups.join(', ') || '—' }}</td>
                 <td class="small">{{ rolesOf('user', u.username).map((b) => b.role).join(', ') || '—' }}</td>
                 <td class="small">{{ ago(u.last_login) }}</td>
@@ -209,6 +211,7 @@ const me = computed(() => state.auth.user.username)
           <div class="checks">
             <label class="check"><input v-model="editUser.is_admin" type="checkbox" :disabled="editUser.username === me"> Administrator</label>
             <label class="check"><input v-model="editUser.active" type="checkbox" :disabled="editUser.username === me"> Can sign in</label>
+            <label v-if="editUser.mfa" class="check"><input v-model="editUser.reset_mfa" type="checkbox"> Reset two-factor sign-in (a lost phone)</label>
           </div>
         </form>
         <template #foot>
@@ -512,7 +515,7 @@ const me = computed(() => state.auth.user.username)
       </div>
       <aside class="card">
         <h2>Backup</h2>
-        <p class="muted small mt-0">Full, scheduled and encrypted backups (database + inventory, to a folder, NFS or S3) are done by the <RouterLink to="/integrations/backup">backup module</RouterLink>. Keep <code>secret.key</code> separately: it isn't in any backup.</p>
+        <p class="muted small mt-0">Full, scheduled and encrypted backups (database + inventory, to a folder, NFS or S3) are done by the <RouterLink to="/integrations/backup">backup module</RouterLink>, encrypted to the vault unless you give them a passphrase. Keep the vault passphrase and <code>secret.key</code> safe: neither is in any backup.</p>
         <div class="row">
           <RouterLink class="btn primary" to="/integrations/backup">Backup module</RouterLink>
           <a class="btn" href="/api/admin/backup?download=1">Download inventory.yaml</a>

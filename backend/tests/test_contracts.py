@@ -2,11 +2,13 @@
 
 The fakes in fakes.py follow these shapes; these tests pin the details that differ from older versions.
 """
+import pytest
 from .fakes import FakeOPNsense, FakeTechnitium
 from .test_plugins import make_instance, run
 from .test_v03 import put_host
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_opnsense_grid_searches_post_rowcount(admin):
     """UIModelGrid reads rowCount/current from the request; labdex POSTs JSON with rowCount -1 (all rows)."""
     fw = FakeOPNsense()
@@ -20,6 +22,7 @@ def test_opnsense_grid_searches_post_rowcount(admin):
         fw.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_opnsense_rule_categories_are_uuids(admin):
     """search_rule returns categories as raw UUIDs, not names: the labdex tick must follow the UUID."""
     fw = FakeOPNsense()
@@ -42,6 +45,7 @@ def test_opnsense_rule_categories_are_uuids(admin):
         fw.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_technitium_bearer_token(admin):
     """15.x authenticates with "Authorization: Bearer"; labdex no longer puts the token in the form body."""
     t = FakeTechnitium("lab.example.net", require_header=True)
@@ -146,6 +150,7 @@ def test_db_copy_and_current(loaded, tmp_path):
     assert n == db.session.scalar(db.select(db.func.count()).select_from(Host)) and n > 0
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_outbound_rules_never_grant_access(admin):
     """OPNsense 26.1 lists the built-in 'let out anything from firewall host itself' (filter.lib.inc) with
     direction 'out' and no source or destination: it must not count as 'main may reach this host'."""

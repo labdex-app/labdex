@@ -43,7 +43,7 @@ def _env_list(name: str) -> list[str]:
     return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
 
 
-def _env_bool(name: str, default: bool) -> bool:
+def _env_bool(name: str, default: bool | None) -> bool | None:
     v = os.environ.get(name)
     return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
 
@@ -93,7 +93,10 @@ def create_app(config: dict | None = None) -> Flask:
         SESSION_COOKIE_NAME="labdex_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
-        SESSION_COOKIE_SECURE=_env_bool("LABDEX_COOKIE_SECURE", False),
+        # None: Secure whenever the request came over HTTPS (auth.cookie_secure)
+        SESSION_COOKIE_SECURE=_env_bool("LABDEX_COOKIE_SECURE", None),
+        # two-factor sign-in for password accounts: admins (default) | everyone | off
+        LABDEX_MFA=(os.environ.get("LABDEX_MFA", "admins").strip().lower() or "admins"),
         PERMANENT_SESSION_LIFETIME=timedelta(hours=int(os.environ.get("LABDEX_SESSION_HOURS", "12"))),
         MAX_CONTENT_LENGTH=25 * 1024 * 1024,
     )
@@ -111,6 +114,8 @@ def create_app(config: dict | None = None) -> Flask:
     if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:///") and not testing:
         data_dir.mkdir(parents=True, exist_ok=True)
 
+    from .auth import SessionInterface
+    app.session_interface = SessionInterface()
     db.init_app(app)
     if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
         with app.app_context():
@@ -190,7 +195,8 @@ def create_app(config: dict | None = None) -> Flask:
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
         resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        if app.config["SESSION_COOKIE_SECURE"]:  # served over HTTPS: browsers should keep it that way
+        from .auth import cookie_secure
+        if cookie_secure():  # served over HTTPS: browsers should keep it that way
             resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         resp.headers.setdefault(
             "Content-Security-Policy",
@@ -216,7 +222,10 @@ def _ensure_backup_module(app) -> None:
 
 
 def _bootstrap_admin() -> None:
-    """LABDEX_ADMIN_USER + LABDEX_ADMIN_PASSWORD create the first admin on an empty database."""
+    """LABDEX_ADMIN_USER + LABDEX_ADMIN_PASSWORD create the first admin on an empty database. The
+    password must pass the same rules as any other (no example passwords), and has to be changed
+    at the first sign-in: it sat in a compose file or an environment."""
+    import logging
     from . import security
     from .models import User
 
@@ -225,6 +234,12 @@ def _bootstrap_admin() -> None:
         return
     if db.session.scalar(db.select(db.func.count()).select_from(User)):
         return
-    db.session.add(User(username=user.lower(), display_name=user, is_admin=True,
+    problem = security.password_problem(password, user)
+    if problem:
+        # the reason stays out of the log: it is derived from the password
+        logging.getLogger("labdex").error("LABDEX_ADMIN_PASSWORD refused (too short, an example password, the user name "
+                                          "or too simple): no administrator created; set a better one or use the setup page")
+        return
+    db.session.add(User(username=user.lower(), display_name=user, is_admin=True, must_change_password=True,
                         password_hash=security.hash_password(password)))
     db.session.commit()

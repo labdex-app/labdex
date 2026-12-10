@@ -41,6 +41,7 @@ def test_existing_instances_keep_readable_ids(app, loaded):
     assert db.session.get(Setting, "alias_ids").value == "readable"
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_import_firewall_aliases(admin, opn):
     opn.add("HG_OFFICE", "10.10.10.200\n10.10.10.201", "office PCs")
     opn.add("NG_ALL", "HG_OFFICE\n10.0.0.0/8", "nested", type_="network")
@@ -60,6 +61,7 @@ def test_import_firewall_aliases(admin, opn):
     assert not any(c["name"] in ("HG_OFFICE", "NG_ALL") and c["op"] == "create" for c in ch)
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_sources_and_host_rules(admin, opn):
     src = admin.get("/api/services/sources").get_json()
     assert {"cidr": "10.10.100.0/24", "network": "srv"} in src["prefixes"]

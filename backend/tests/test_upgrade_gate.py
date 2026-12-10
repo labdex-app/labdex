@@ -10,6 +10,8 @@ import yaml
 
 from labdex import create_app
 
+from .conftest import enrol_mfa
+
 FIXTURE = Path(__file__).parent / "fixtures" / "labdex-0.5.sqlite3"
 
 
@@ -34,6 +36,7 @@ def test_upgrade_from_0_5(old_app):
     c = old_app.test_client()
     c.environ_base["HTTP_X_REQUESTED_WITH"] = "labdex"
     assert c.post("/api/auth/login", json={"username": "admin", "password": "fixture-password-1"}).status_code == 200
+    enrol_mfa(c)  # administrators set up two-factor sign-in at their first sign-in after 1.27
     hosts = c.get("/api/hosts").get_json()
     assert len(hosts) == 15 and next(h for h in hosts if h["name"] == "srv-vm-dns-01")["zone"] == "DC_TC"
     zones = {z["code"]: z for z in c.get("/api/zones").get_json()["zones"]}

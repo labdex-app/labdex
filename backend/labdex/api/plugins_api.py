@@ -195,7 +195,7 @@ def create_integration():
     rbac.require("integration", "admin", _facts(name))
     integ = Integration(plugin_id=spec.id, name=name, enabled=False, settings={}, state={}, site=site,
                         selectors=[str(x) for x in spec.manifest.get("applies_to") or ["*"]])  # a plugin may start narrower (SNMP: tag:snmp)
-    stored, _ = coerce_settings(spec, {}, {}, _vault())  # defaults; required ones are checked on enable
+    stored, _ = coerce_settings(spec, {}, {}, _vault(), f"integrations/{name}")  # defaults; required ones are checked on enable
     integ.settings = stored
     db.session.add(integ)
     db.session.flush()
@@ -232,10 +232,18 @@ def update_integration(name):
             return err(422, "validation failed", [{"field": "selectors", "message": f"invalid: {', '.join(bad)} (use *, site:, zone:, area:, network:, tag:, name:)"}])
         integ.selectors = sel
     if "settings" in data:
-        stored, errors = coerce_settings(spec, data["settings"] or {}, integ.settings or {}, _vault())
-        if errors and (data.get("enabled", integ.enabled)):
+        stored, errors = coerce_settings(spec, data["settings"] or {}, integ.settings or {}, _vault(), f"integrations/{name}")
+        if any(e.get("blocking") for e in errors) or (errors and data.get("enabled", integ.enabled)):
             return err(422, "validation failed", errors)
         integ.settings = stored
+    # the hosts an integration covers decide where its secrets go, too
+    moved = [k for k in ("site", "selectors") if before[k] != (integ.site or "" if k == "site" else list(integ.selectors or []))]
+    from .. import secretstore
+    typed = {k for k, v in (data.get("settings") or {}).items() if isinstance(v, str) and v not in ("", "__clear__")}
+    kept = secretstore.refs_in_settings({k: v for k, v in (integ.settings or {}).items() if k not in typed})
+    errors = secretstore.check_moved(kept, kept, moved, "selectors")
+    if errors:
+        return err(422, "validation failed", errors)
     if "enabled" in data:
         if data["enabled"]:
             _, errors = coerce_settings(spec, {}, integ.settings or {}, _vault())

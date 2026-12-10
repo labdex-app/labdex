@@ -8,7 +8,8 @@ import pytest
 
 from .test_plugins import make_instance
 
-pytestmark = pytest.mark.skipif(not shutil.which("ansible-playbook"), reason="ansible not installed")
+pytestmark = [pytest.mark.skipif(not shutil.which("ansible-playbook"), reason="ansible not installed"),
+              pytest.mark.usefixtures("vault")]  # the integration types a secret (sops_age_key)
 
 AGE_KEY = "AGE-SECRET-KEY-1EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEQ"  # not a real key
 

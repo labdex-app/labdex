@@ -8,6 +8,8 @@ from labdex import notify
 from .fakes import FakeKube, FakeServer
 from .test_plugins import make_instance, run
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 
 def cond(ok, reason="", message=""):
     return [{"type": "Ready", "status": {True: "True", False: "False", None: "Unknown"}[ok], "reason": reason, "message": message}]

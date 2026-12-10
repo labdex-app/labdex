@@ -1,6 +1,10 @@
 from labdex.models import AuditEvent, db
 
-from .conftest import ADMIN, client
+import time
+
+from labdex import security
+
+from .conftest import ADMIN, client, enrol_mfa
 
 
 def test_setup_once_then_login(loaded):
@@ -9,11 +13,16 @@ def test_setup_once_then_login(loaded):
     assert c.get("/api/hosts").status_code == 401
     assert c.post("/api/auth/setup", json={"username": "root", "password": "short"}).status_code == 422
     assert c.post("/api/auth/setup", json=ADMIN).status_code == 201
+    assert c.get("/api/hosts").status_code == 403  # an administrator sets up a second factor first
+    secret = enrol_mfa(c)
     assert c.get("/api/hosts").status_code == 200
     assert client(loaded).post("/api/auth/setup", json={**ADMIN, "username": "evil"}).status_code == 409
     other = client(loaded)
     assert other.post("/api/auth/login", json={**ADMIN, "password": "wrong"}).status_code == 401
-    assert other.post("/api/auth/login", json=ADMIN).status_code == 200
+    assert other.post("/api/auth/login", json=ADMIN).get_json() == {"mfa_required": True}
+    assert other.get("/api/hosts").status_code == 401
+    code = security.totp(secret, time.time() + security.TOTP_STEP)  # the enrolment used this step's code
+    assert other.post("/api/auth/login/mfa", json={"code": code}).status_code == 200
     assert other.get("/api/auth/me").get_json()["is_admin"]
 
 

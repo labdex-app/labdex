@@ -5,9 +5,9 @@ site: all  # covers every site
 tags: [backup, core]
 pages:
   - {id: backups, label: Backups}
-version: "1.2"
+version: "1.3"
 labdex: ">=1.3,<2"
-description: Scheduled backups of the database and inventory to a folder (local disk or a mounted NFS share) or an S3 bucket, encrypted with a passphrase. Secrets in a backup stay encrypted with secret.key, which is never included.
+description: Scheduled backups of the database and inventory to a folder (local disk or a mounted NFS share) or an S3 bucket, always encrypted. Without a passphrase of their own they are encrypted to the vault, and the vault passphrase opens them; they are written while the vault is sealed too.
 settings:
   - {key: target, label: Where to, type: select, default: folder, options: [folder, s3]}
   - {key: path, label: Folder, type: string, when: {target: folder}, help: "Empty = backups/ in labdex's data folder. For NFS, mount the share into the container and give that path."}
@@ -17,7 +17,8 @@ settings:
   - {key: s3_prefix, label: S3 key prefix, type: string, default: labdex/, when: {target: s3}}
   - {key: s3_access_key, label: S3 access key, type: secret, when: {target: s3}}
   - {key: s3_secret_key, label: S3 secret key, type: secret, when: {target: s3}}
-  - {key: passphrase, label: Encryption passphrase, type: secret, help: "Strongly recommended, required for S3. Without it the backup can't be restored, so store it in your password manager."}
+  - {key: passphrase, label: Own encryption passphrase, type: secret, help: "Optional. Empty: backups are encrypted to the vault and open with the vault passphrase (and run while the vault is sealed). With one, it lives in the vault, so backups wait until the vault is unsealed. Keep either passphrase in your password manager."}
+  - {key: unencrypted, label: Write unencrypted backups, type: bool, default: false, when: {target: folder}, help: "Not recommended. Only when there's no vault yet and no passphrase; never for S3."}
   - {key: keep, label: Keep the newest …, type: int, default: 14, min: 1, max: 1000}
 actions:
   - {id: backup, label: Back up now, mode: run, schedulable: true}

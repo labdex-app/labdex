@@ -121,8 +121,9 @@ const minutes = (m) => (!m ? 'off' : m % 1440 === 0 ? `every ${m / 1440} d` : m 
       </div>
       <div v-if="d.error" class="errbox mb-4">The plugin failed to load: <code>{{ d.error }}</code></div>
       <p v-if="spec?.description" class="muted" style="margin-top: -6px">{{ spec.description }}</p>
-      <div v-if="d.plugin_id === 'backup' && !d.secrets_set.includes('passphrase')" class="warnbox mb-4">
-        Backups are <b>not encrypted</b>: set a passphrase below. Secrets inside stay encrypted either way (with secret.key, which is never in a backup).
+      <div v-if="d.plugin_id === 'backup' && !d.secrets_set.includes('passphrase')" class="muted small mb-4">
+        Without a passphrase of its own, every backup is encrypted to the <RouterLink to="/vault">vault</RouterLink>: the vault passphrase
+        (as it was when the backup was made) opens it, and backups run while the vault is sealed. Until the vault is set up, backups wait.
       </div>
 
       <nav v-if="pages.length" class="tabs">

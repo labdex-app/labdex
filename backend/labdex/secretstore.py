@@ -118,7 +118,109 @@ def check_new(old_refs, new_refs, field: str, must_exist: bool = True) -> list[d
     return errors
 
 
+def check_moved(old_refs, new_refs, changed: list[str], field: str) -> list[dict]:
+    """Errors for references that stay while the save changes where they go (a URL, an address,
+    a playbook, the hosts an integration covers): that hands the secret to somewhere new, so it
+    takes secret:apply on it, like pointing at it for the first time. Typing the secret again
+    (or pointing at another one you may hand out) also works."""
+    if not changed:
+        return []
+    what = ", ".join(sorted(set(changed))[:5])
+    return [{"field": field, "message": f"changing {what} sends {label(ref)} somewhere new: that needs secret:apply on it "
+                                        "(or enter the secret again)"}
+            for ref in sorted(set(old_refs) & set(new_refs)) if exists(ref) and not may_reference(ref)]
+
+
+# ------------------------------------------------------- secrets typed into a form
+OWNED_PREFIX = "labdex/"  # where secrets typed into labdex's own forms are kept
+
+
+def owner_path(*parts: str) -> str:
+    """A vault path for a secret typed into a form, like labdex/integrations/technitium/token."""
+    clean = []
+    for part in parts:
+        p = re.sub(r"[^a-z0-9._-]+", "-", str(part).lower()).strip("-._")[:64] or "x"
+        clean.append(p if p[0].isalnum() else "x" + p[:63])
+    return OWNED_PREFIX + "/".join(clean)
+
+
+def store_typed(owner: str, key: str, value: str, was, actor: str) -> str:
+    """Keeps a secret typed into a form in the vault and returns the reference to store instead.
+    The entry the setting pointed at before is updated when it is this owner's own; else a new
+    one is made. Raises RefError when the vault is sealed or not set up."""
+    from . import keyvault
+    st = keyvault.status()
+    if not st["initialized"]:
+        raise RefError("secrets are kept in the vault: set it up first (Vault page), then enter this again")
+    if st["sealed"]:
+        raise RefError("the vault is sealed: an administrator unseals it, then enter this again")
+    base = owner_path(*owner.split("/"), key)
+    if isinstance(was, dict) and isinstance(was.get("$ref"), str):
+        path, _ = target(was["$ref"])
+        e = entry(was["$ref"])
+        if e is not None and (path == base or path.startswith(base + "-")):
+            keyvault.update(e, actor, fields={"value": value})
+            return f"vault:{e.path}#value"
+    path, n = base, 1
+    while db.session.scalar(db.select(VaultEntry).where(VaultEntry.path == path)) is not None:
+        n += 1
+        path = f"{base}-{n}"
+    keyvault.create(path, {"value": value}, actor, description=f"entered in labdex's form for {owner} ({key})")
+    return f"vault:{path}#value"
+
+
+def _owned_objects():
+    """(object, attribute, owner) for everything that keeps secret settings."""
+    from .models import HostModule, Integration, JobTemplate, NotificationChannel
+    for i in db.session.scalars(db.select(Integration)):
+        yield i, "settings", f"integrations/{i.name}"
+    for hm in db.session.scalars(db.select(HostModule)):
+        yield hm, "settings", f"integrations/{hm.integration.name}/hosts/{hm.host_name}"
+    for ch in db.session.scalars(db.select(NotificationChannel)):
+        yield ch, "settings", f"notifications/{ch.name}"
+    for t in db.session.scalars(db.select(JobTemplate)):
+        yield t, "params", f"templates/{t.name}"
+
+
+def inline_count() -> int:
+    """Secret settings still encrypted with secret.key (moved into the vault at the next unseal)."""
+    from .security import is_inline
+    return sum(1 for obj, attr, _ in _owned_objects() for v in (getattr(obj, attr) or {}).values() if is_inline(v))
+
+
+def migrate_inline(actor: str) -> tuple[list[str], list[str]]:
+    """Moves secret settings typed in before 1.27 (encrypted with secret.key) into the unsealed
+    vault under labdex/…, leaving references. Returns (moved, unreadable): values that no longer
+    decrypt (secret.key changed) stay and have to be entered again."""
+    from .security import Tampered, is_inline
+    fernet = current_app.extensions["labdex"]["vault"]
+    moved, bad = [], []
+    for obj, attr, owner in list(_owned_objects()):
+        values = dict(getattr(obj, attr) or {})
+        changed = False
+        for k, v in values.items():
+            if not is_inline(v):
+                continue
+            try:
+                plain = fernet.decrypt(v)
+            except Tampered:
+                bad.append(f"{owner}#{k}")
+                continue
+            values[k] = {"$ref": store_typed(owner, k, plain, None, actor)}
+            moved.append(f"{owner}#{k}")
+            changed = True
+        if changed:
+            setattr(obj, attr, values)
+    if moved:
+        db.session.flush()
+    return moved, bad
+
+
 # ------------------------------------------------------------------- who uses what
+def refs_in_settings(settings: dict) -> set[str]:
+    return _refs_in_settings(settings)
+
+
 def _refs_in_settings(settings: dict) -> set[str]:
     return {v["$ref"] for v in (settings or {}).values() if isinstance(v, dict) and isinstance(v.get("$ref"), str)}
 
@@ -136,6 +238,11 @@ def all_refs() -> list[tuple[str, str]]:
         out += [(r, f"feature {f.path}") for r in ansiblevault.refs(f.vars or {})]
     for h in db.session.scalars(db.select(Host).where(Host.vars.is_not(None))):
         out += [(r, f"host {h.name}") for r in ansiblevault.refs(h.vars or {})]
+    from .models import JobTemplate, NotificationChannel
+    for ch in db.session.scalars(db.select(NotificationChannel)):
+        out += [(r, f"notification channel {ch.name}") for r in _refs_in_settings(ch.settings)]
+    for t in db.session.scalars(db.select(JobTemplate)):
+        out += [(r, f"job template {t.name}") for r in _refs_in_settings(t.params)]
     return out
 
 
@@ -155,16 +262,17 @@ def rename(old_path: str, new_path: str) -> int:
 
     n = 0
 
-    def fix_settings(obj):
+    def fix_settings(obj, attr="settings"):
         nonlocal n
-        if not obj.settings:
+        current = getattr(obj, attr)
+        if not current:
             return
         changed = {}
-        for k, v in obj.settings.items():
+        for k, v in current.items():
             if isinstance(v, dict) and isinstance(v.get("$ref"), str) and target(v["$ref"])[0] == old_path:
                 changed[k] = {"$ref": moved(v["$ref"])}
         if changed:
-            obj.settings = {**obj.settings, **changed}
+            setattr(obj, attr, {**current, **changed})
             n += len(changed)
 
     def fix_vars(obj):
@@ -186,6 +294,11 @@ def rename(old_path: str, new_path: str) -> int:
         fix_vars(f)
     for h in db.session.scalars(db.select(Host).where(Host.vars.is_not(None))):
         fix_vars(h)
+    from .models import JobTemplate, NotificationChannel
+    for ch in db.session.scalars(db.select(NotificationChannel)):
+        fix_settings(ch)
+    for t in db.session.scalars(db.select(JobTemplate)):
+        fix_settings(t, "params")
     return n
 
 

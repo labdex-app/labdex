@@ -38,6 +38,7 @@ def settings(pve):
     return {"url": pve.url, "token_id": "labdex@pve!inv", "token_secret": "s3cret"}
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_import_and_drift(admin, pve):
     make_instance(admin, "proxmox", "pve", settings(pve))
     assert run(admin, "pve", "test")["result"]["message"] == "2 node(s), 4 guest(s)"
@@ -87,6 +88,7 @@ def test_import_and_drift(admin, pve):
     assert rows["srv-vm-paperless-01"]["what"] == "no longer in Proxmox"
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_bad_token(admin, pve):
     make_instance(admin, "proxmox", "pve", settings(pve) | {"token_secret": "nope"})
     job = run(admin, "pve", "test")
@@ -94,6 +96,7 @@ def test_bad_token(admin, pve):
     assert put_host and Host  # (imports used by other tests)
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unknown_guests_go_into_discovery(admin, pve):
     make_instance(admin, "proxmox", "pve", settings(pve))
     job = run(admin, "pve", "drift")

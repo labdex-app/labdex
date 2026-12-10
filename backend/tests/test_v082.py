@@ -24,6 +24,7 @@ def tailnet():
 
 
 @pytest.mark.parametrize("flavor", ["tailscale", "headscale"])
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_devices(admin, tailnet, flavor):
     # the admin notebook already has its tailnet address in the inventory
     admin.post("/api/networks", json={"name": "tailnet", "zone": "RA_ST", "prefixes": [{"family": 4, "prefix": "100.64.0.0/10"}]})

@@ -1,8 +1,10 @@
 """The Changes page lists plans with what they add, change and remove, and their site."""
+import pytest
 from .fakes import FakeOPNsense
 from .test_plugins import make_instance, run
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_plan_list_has_ops_and_site(admin):
     fw = FakeOPNsense()
     try:

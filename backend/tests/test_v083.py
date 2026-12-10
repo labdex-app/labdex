@@ -1,10 +1,12 @@
 """v0.8.3: UniFi Network."""
+import pytest
 from labdex.models import DiscoveredHost, HostStatus, db
 
 from .fakes import FakeServer, FakeUniFi
 from .test_plugins import make_instance, run
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unifi_clients_and_devices(admin):
     fake = FakeUniFi()
     srv = FakeServer(fake)

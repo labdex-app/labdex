@@ -9,7 +9,7 @@ import yaml
 from labdex import backup
 from labdex.models import Integration, db
 
-from .conftest import ADMIN, client
+from .conftest import client, setup_admin
 from .fakes import FakeOPNsense, FakeS3, FakeTechnitium
 from .test_plugins import make_instance, run
 
@@ -146,6 +146,7 @@ def dns():
     t.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_dns_selectors_custom_records_and_host_view(admin, make_user, dns):
     make_instance(admin, "technitium", "dns", {"url": dns.url, "token": "t0ken", "verify_tls": False,
                   "custom_records": [{"name": "@", "type": "MX", "value": "10 mail.example.org"},
@@ -209,6 +210,7 @@ def fw():
     f.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_firewall_membership_rules_and_access(admin, fw):
     make_instance(admin, "opnsense", "fw", {"url": fw.url, "api_key": "k", "api_secret": "s", "verify_tls": False,
                   "extend_aliases": [{"alias": "Backup_Targets", "member": "srv-pm-pve-01"}, {"alias": "Missing", "member": "1.2.3.4"}]})
@@ -308,6 +310,7 @@ def test_host_actions_need_host_apply(admin, make_user):
 
 
 # ------------------------------------------------------------------ backups
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_backup_folder_encrypted_retention_and_restore(admin, tmp_path, loaded):
     target = tmp_path / "bk"
     make_instance(admin, "backup", "bk", {"path": str(target), "passphrase": "correct horse", "keep": 2})
@@ -341,13 +344,15 @@ def test_backup_folder_encrypted_retention_and_restore(admin, tmp_path, loaded):
     assert res.exit_code != 0 and "wrong passphrase" in res.output
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_backup_to_s3(admin):
     s3 = FakeS3()
     try:
         make_instance(admin, "backup", "offsite", {"target": "s3", "s3_endpoint": s3.url, "s3_bucket": "bk", "s3_access_key": "AK",
                                                    "s3_secret_key": "SK", "s3_prefix": "lab/", "keep": 1})
-        job = run(admin, "offsite", "backup")
-        assert job["status"] == "failed" and "passphrase" in job["result"]["error"]
+        job = run(admin, "offsite", "backup")  # no passphrase: encrypted to the vault
+        assert job["status"] == "succeeded", job
+        assert backup.encryption(next(iter(s3.objects.values()))) == "vault"
         admin.put("/api/integrations/offsite", json={"settings": {"passphrase": "pw"}})
         assert run(admin, "offsite", "backup")["status"] == "succeeded"
         import time
@@ -368,5 +373,5 @@ def test_backup_module_exists_by_default(tmp_path):
         i = db.session.scalar(db.select(Integration).where(Integration.plugin_id == "backup"))
         assert i.enabled and i.settings["schedule_backup"] == 1440
     c = client(app)
-    c.post("/api/auth/setup", json=ADMIN)
+    setup_admin(c)
     assert c.get("/api/integrations/backup").get_json()["plugin"]["per_host"] is False

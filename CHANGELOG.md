@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Security: secrets and sign-in hardening** (audit 2026-12: M2, M4, M5, L4, L5, L6, L8).
+  - **Two-factor sign-in** (TOTP) for password accounts; required for administrators by default
+    (`LABDEX_MFA=admins`, or `everyone`, or `off`). An administrator without it sets it up before
+    anything else; ten single-use recovery codes; *Users* or `labdex user reset-mfa` resets it.
+    OpenID Connect and SSO-proxy sign-ins leave the second factor to the provider.
+  - **Server-side sessions**: signing out ends the session (a copied cookie stops working);
+    *Account* lists your sessions and signs out everywhere else; password changes and resets end
+    the others. **Breaking:** everyone signs in again after the upgrade.
+  - **Passwords**: example passwords (`change-me-please` …) are refused everywhere. The
+    administrator from `LABDEX_ADMIN_PASSWORD` changes it at the first sign-in; the compose
+    example no longer sets one.
+  - **Cookies** are Secure whenever the request came over HTTPS (directly, `X-Forwarded-Proto`
+    from a trusted proxy, or an `https://` public URL); `LABDEX_COOKIE_SECURE` still forces it.
+  - **Secret settings live in the vault.** A secret typed into an integration, a host's plugin
+    settings, a notification channel or a job template is stored in the vault under `labdex/…`
+    and the setting keeps a reference. **Breaking:** typing a secret needs the vault set up and
+    unsealed, and jobs that read one need it unsealed (they say so). Values typed in before
+    (encrypted with `secret.key`, Fernet) move into the vault at the next unseal.
+  - **Moving a kept secret needs `secret:apply`**: changing an integration's other settings or
+    hosts, a host's name, addresses, features or variables, a feature's playbooks, or a job
+    template's host or action, while a secret reference stays.
+  - **Backups are always encrypted**: to the vault (ECDH P-384 + AES-256-GCM; the vault
+    passphrase opens them, and they run while it's sealed) or with their own passphrase (scrypt
+    N=2^17). Without a vault or passphrase they are refused unless *Write unencrypted backups* is
+    on. Older backups still open.
+  - New vaults use scrypt N=2^17. Values encrypted with `secret.key` (one-off job parameters,
+    TOTP secrets) are AES-256-GCM and no longer decrypt to an empty string when tampered with.
+  - **Reveals** ask every browser user to confirm (password, authenticator code, or a fresh
+    OpenID Connect sign-in); `/auth/confirm` is throttled. **API tokens** expire after 90 days
+    by default (at most 366) and reveal secrets only when made with *may reveal secrets*; tokens
+    made before keep working as they were.
+  - A Git webhook with an empty secret is refused.
 - **Security: agent hardening** (audit of 2026-12-10, M1, M3, M7, L1 to L3).
   - **Client certificates are sticky.** Once an agent has linked with its certificate, labdex
     refuses its links without one, in `optional` mode too, and signs a new certificate only on a

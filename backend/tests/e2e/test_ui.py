@@ -11,6 +11,7 @@ import pytest
 pytestmark = pytest.mark.skipif(os.environ.get("LABDEX_E2E") != "1", reason="set LABDEX_E2E=1 (needs the built UI and Playwright)")
 
 USER, PASSWORD = "admin", "correct-horse-battery"
+MFA_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 
 
 @pytest.fixture(scope="module")
@@ -23,12 +24,20 @@ def server(tmp_path_factory):
         pytest.skip("UI not built (cd frontend && npm run build)")
     d = tmp_path_factory.mktemp("e2e")
     os.environ["LABDEX_ADMIN_USER"], os.environ["LABDEX_ADMIN_PASSWORD"] = USER, PASSWORD
+    # two-factor sign-in has its own test below: every other test signs in with the password alone
     app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{d / 'e2e.db'}", "SECRET_KEY": "e2e", "LABDEX_PLUGIN_DIR": str(d / "p"),
-                      "LABDEX_SCHEDULER": False, "LABDEX_AUTO_BACKUP": False})
+                      "LABDEX_SCHEDULER": False, "LABDEX_AUTO_BACKUP": False, "LABDEX_MFA": "off"})
     for k in ("LABDEX_ADMIN_USER", "LABDEX_ADMIN_PASSWORD"):
         os.environ.pop(k)  # only for this app's first start; don't leak into other tests
     with app.app_context():
+        from labdex import security
+        from labdex.models import User
         inventory.import_yaml((Path(__file__).parents[3] / "examples" / "homelab.yaml").read_text())
+        db.session.scalar(db.select(User)).must_change_password = False  # the gate has its own test
+        # an administrator with two-factor sign-in, for test_two_factor_sign_in
+        db.session.add(User(username="mfa-admin", display_name="mfa-admin", is_admin=True, password_hash=security.hash_password(PASSWORD),
+                            mfa={"secret": app.extensions["labdex"]["vault"].encrypt(MFA_SECRET), "step": 0, "recovery": []}))
+        db.session.commit()
         db.session.remove()
     srv = make_server("127.0.0.1", 0, app, threaded=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -637,11 +646,22 @@ def test_pin_a_host_and_hide_a_page(page, server):
         headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}, body: '{}'})).status""") == 200
 
 
+def _csr() -> str:
+    """A certificate request, as an agent sends one: client certificates are required on a new install."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    key = ec.generate_private_key(ec.SECP384R1())
+    req = x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "agent")]))
+    return req.sign(key, hashes.SHA384()).public_bytes(serialization.Encoding.PEM).decode()
+
+
 def test_agents_page(page, server, tmp_path):
     token = page.evaluate("""async () => (await (await fetch('/api/hosts/srv-vm-dns-01/agent/token', {method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}, body: '{}'})).json()).token""")
-    status = page.evaluate("""async (t) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: []})})).status""", token)
+    status = page.evaluate("""async ([t, csr]) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: [], csr})})).status""", [token, _csr()])
     assert status == 200
     page.goto(server + "/agents")
     page.wait_for_selector("td >> text=srv-vm-dns-01")
@@ -714,4 +734,22 @@ def test_retry_keeps_the_error_until_it_knows(server):
         p.click(".errbox button")
         p.wait_for_selector("main.signin")
         assert p.evaluate("window.__views") == ["error", "signin"]
+        browser.close()
+
+
+def test_two_factor_sign_in(server):
+    """An administrator with two-factor sign-in: password, then the code, then labdex."""
+    from playwright.sync_api import sync_playwright
+    from labdex import security
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        p = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
+        p.goto(server + "/hosts")
+        p.fill("input[autocomplete=username]", "mfa-admin")
+        p.fill("input[type=password]", PASSWORD)
+        p.click("button.go")
+        p.wait_for_selector("input[autocomplete=one-time-code]")
+        p.fill("input[autocomplete=one-time-code]", security.totp(MFA_SECRET))
+        p.click("button.go")
+        p.wait_for_selector("table tbody tr")
         browser.close()

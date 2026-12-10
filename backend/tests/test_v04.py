@@ -1,4 +1,5 @@
 """v0.4: editable zones, discovery workflow, Kea, SSE, plugin store and trust, nav, DNS options, caching."""
+import pytest
 import io
 import json
 import shutil
@@ -10,7 +11,7 @@ from werkzeug.wrappers import Response
 
 from labdex.plugins import trust
 
-from .conftest import ADMIN, client
+from .conftest import client, setup_admin
 from .fakes import FakeOPNsense, FakeServer, FakeTechnitium
 from .test_plugins import make_instance, run
 from .test_v03 import host, put_host
@@ -19,7 +20,7 @@ from .test_v03 import host, put_host
 # -------------------------------------------------------------------- zones
 def test_zones_start_empty_and_are_editable(app):
     c = client(app)
-    c.post("/api/auth/setup", json=ADMIN)
+    setup_admin(c)
     z = c.get("/api/zones").get_json()
     assert z["areas"] == [] and z["zones"] == []
     assert c.get("/api/nav").get_json()["zones_defined"] is False
@@ -55,7 +56,7 @@ def test_zones_start_empty_and_are_editable(app):
 
 def test_zone_example_and_non_admin(app, tmp_path):
     c = client(app)
-    c.post("/api/auth/setup", json=ADMIN)
+    setup_admin(c)
     assert len(c.post("/api/zones/example").get_json()["zones"]) == 14
     c.post("/api/admin/users", json={"username": "bob", "password": "user-password-123"})
     b = client(app)
@@ -140,6 +141,7 @@ def test_discovery_paging_filters_and_assign(admin, loaded):
 
 
 # --------------------------------------------------------------------- Kea
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_kea_leases_and_reservations(admin):
     fw = FakeOPNsense()
     try:
@@ -165,6 +167,7 @@ def test_kea_leases_and_reservations(admin):
         fw.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_dns_records_feed_discovery(admin):
     t = FakeTechnitium("lab.example.net")
     t.records.append({"name": "old-nas.lab.example.net", "type": "A", "ttl": 300, "rData": {"ipAddress": "10.10.3.77"}, "comments": ""})
@@ -449,6 +452,7 @@ def test_multiple_fun_names(admin):
     assert host(admin, "srv-vm-dns-01")["fun_names"] == ["unown", "resolver", "pihole"]
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_firewall_ids_and_category(admin):
     fw = FakeOPNsense()
     try:

@@ -1,4 +1,5 @@
 """v0.5.2: function field, free-text hostname roles, fun name pools, per-host DNS records, About."""
+import pytest
 import json
 
 import yaml
@@ -112,6 +113,7 @@ def test_host_record_validation_and_lint(admin):
     assert issues and "srv-vm-mon-01" in issues[0]["message"]
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_migration_moves_technitium_host_records(admin, app):
     from alembic import command
     from sqlalchemy import text

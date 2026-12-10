@@ -80,6 +80,7 @@ def test_host_widgets(demo):
     assert demo.get("/api/hosts/nope/widgets").status_code == 404
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_builtin_widgets(admin, loaded, tmp_path):
     widgets.clear()
     make_instance(admin, "backup", "bk", {"path": str(tmp_path / "b")})
@@ -88,7 +89,8 @@ def test_builtin_widgets(admin, loaded, tmp_path):
     run(admin, "bk", "backup")
     widgets.clear()
     w = next(w for w in admin.get("/api/widgets").get_json() if w["integration"] == "bk")
-    assert w["data"]["value"] == 0 and w["data"]["unit"] == "h ago" and w["data"]["tone"] == "warn" and "NOT encrypted" in w["data"]["sub"]
+    # no passphrase of its own: encrypted to the vault
+    assert w["data"]["value"] == 0 and w["data"]["unit"] == "h ago" and w["data"]["tone"] == "ok" and "· encrypted" in w["data"]["sub"]
 
     make_instance(admin, "nmap", "scan", {})
     db.session.add_all([DiscoveredService(ip="10.10.100.53", port=53, proto="udp", service="domain"),

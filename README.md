@@ -61,7 +61,7 @@ that change another system show you a plan first.
 
 ```sh
 git clone https://github.com/labdex-app/labdex && cd labdex
-# set LABDEX_ADMIN_PASSWORD in docker-compose.yml (or leave it out and use the setup page)
+# optional: set LABDEX_ADMIN_USER and LABDEX_ADMIN_PASSWORD in docker-compose.yml (or use the setup page)
 docker compose up -d --build
 docker compose exec labdex labdex import --yes /app/examples/homelab.yaml   # optional demo data
 ```
@@ -88,15 +88,16 @@ For UI development run `labdex run --debug` (port 5000) and `npm run dev` in
 | --- | --- | --- |
 | `LABDEX_DATA` | `./data` | Database, `secret.key` and `plugins/` |
 | `LABDEX_DB` | `sqlite:///$LABDEX_DATA/labdex.db` | SQLite (default) or `postgresql://user:pw@host/db` (see below) |
-| `LABDEX_SECRET_KEY` | generated into `$LABDEX_DATA/secret.key` | Signs sessions and encrypts integration secrets. Losing it means re-entering secrets. |
-| `LABDEX_ADMIN_USER`, `LABDEX_ADMIN_PASSWORD` | | Create this administrator on an empty database |
+| `LABDEX_SECRET_KEY` | generated into `$LABDEX_DATA/secret.key` | Signs session cookies and encrypts two-factor secrets and one-off job parameters. Secret settings live in the vault |
+| `LABDEX_ADMIN_USER`, `LABDEX_ADMIN_PASSWORD` | | Create this administrator on an empty database. Example passwords are refused; it is changed at the first sign-in |
 | `LABDEX_PLUGIN_DIR` | `$LABDEX_DATA/plugins` | Folder for your own plugins |
 | `LABDEX_SSO_HEADER` | | e.g. `Remote-User`: trust this header from `LABDEX_TRUSTED_PROXIES` |
 | `LABDEX_SSO_GROUPS_HEADER` | | e.g. `Remote-Groups`: comma-separated groups, matched to labdex groups by name |
 | `LABDEX_SSO_AUTOCREATE` | `false` | Create users on their first SSO visit |
 | `LABDEX_TRUSTED_PROXIES` | | Proxy addresses allowed to send the SSO headers |
-| `LABDEX_COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
-| `LABDEX_SESSION_HOURS` | `12` | Session lifetime |
+| `LABDEX_COOKIE_SECURE` | automatic | Unset: cookies are Secure whenever the request came over HTTPS (directly, `X-Forwarded-Proto` from a trusted proxy, or an `https://` public URL). `true`/`false` force it |
+| `LABDEX_SESSION_HOURS` | `12` | Session lifetime (sessions are kept on the server: signing out ends them) |
+| `LABDEX_MFA` | `admins` | Two-factor sign-in (TOTP) for password accounts: `admins`, `everyone` or `off` (not recommended). Single sign-on leaves it to the provider |
 | `LABDEX_SCHEDULER` | `true` | Run scheduled integration actions |
 | `LABDEX_WORKER` | `inline` | `inline`: the web server runs jobs. `external`: it only queues them for `labdex worker` |
 | `LABDEX_DEMO` | `false` | Demo mode: a sample lab, reset every night (see below). Never on a real instance: it wipes the database |
@@ -185,7 +186,7 @@ split horizon, a public service's name resolves to its internal address inside.
 
 ## Users, roles and history
 
-- **Sign-in:** local passwords (10+ characters, throttled after 5 failures), SSO headers from a trusted proxy, or API tokens (`Authorization: Bearer ldx_…`, optionally read-only and expiring, stored hashed).
+- **Sign-in:** local passwords (10+ characters, no example passwords, throttled after 5 failures) with two-factor sign-in (TOTP, required for administrators), OpenID Connect, SSO headers from a trusted proxy, or API tokens (`Authorization: Bearer ldx_…`, expiring, optionally read-only, revealing secrets only when asked for, stored hashed). Sessions live on the server, so signing out ends them.
 - **Permissions** are `<type>:<action>` with types `host`, `network`, `alias`, `integration`, `discovery`, `audit` and actions `view`, `edit`, `apply`, `admin`. Built-in roles: viewer, editor, operator, integration-admin, secret-keeper, admin.
 - **Role bindings** give a user or group a role on a scope: `*`, `zone:DC_*`, `area:CA`, `network:srv`, `tag:admin`, `name:srv-vm-*`. A user with `editor` on `zone:CA_*` can't see or touch the datacenter.
 - **Object grants** add exceptions for single objects, e.g. edit on `host:srv-vm-media-*` or apply on `integration:motd`.
@@ -237,13 +238,13 @@ own settings (`host_settings` in the plugin), its actions (`scope: host`) and a
 panel the plugin fills (`host_view`). Running a host action needs
 `integration:apply` and `host:apply` on that host (the operator role has both).
 
-**Secrets** (API keys, tokens, SSH keys) are encrypted at rest with a key
-derived from `secret.key` (Fernet: AES + HMAC, so tampering is detected) and are
-never sent back by the API. Shared ones live in the vault (sealed until an
-administrator unseals it) and are picked *from the vault* in any integration:
-rotating one updates every user.
-Secrets are never in the YAML, and a database backup is useless for them without
-`secret.key`.
+**Secrets** (API keys, tokens, SSH keys) live in the vault (sealed until an
+administrator unseals it with its passphrase) and are never sent back by the API. A secret
+typed into an integration is stored there under `labdex/…`; shared ones are picked *from the
+vault* in any integration, so rotating one updates every user. Changing where a kept secret
+goes (an integration's URL, a host's address) needs `secret:apply` on it.
+Secrets are never in the YAML, and a database backup is useless for them without the vault
+passphrase.
 
 ### Features and the Ansible runner
 
@@ -485,7 +486,7 @@ total in `X-Total-Count`.
 
 ## Security notes
 
-- Put it behind your reverse proxy over HTTPS (`LABDEX_COOKIE_SECURE=true`). SSO headers are only trusted from `LABDEX_TRUSTED_PROXIES`.
+- Put it behind your reverse proxy over HTTPS (cookies become Secure by themselves). SSO headers are only trusted from `LABDEX_TRUSTED_PROXIES`.
 - Session cookies are HttpOnly and SameSite=Strict; writes additionally need a custom header, so other sites can't post forms to labdex. Strict CSP, no framing.
 - The container runs as an unprivileged user with a read-only root filesystem; only `/data` is writable.
 - Integrations use their own least-privilege API users: an OPNsense user limited to the pages for the actions you use, a Technitium token for the zones labdex manages.

@@ -69,7 +69,8 @@ def vault_status():
     p = g.principal
     st = keyvault.status()
     return jsonify(st | {"can_unseal": bool(p.is_admin), "can_add": p.can_any("secret", "edit"),
-                         "reauth_needed": _reauth_needed(), "legacy": secretstore.legacy_count()})
+                         "reauth_needed": _reauth_needed(), "reauth_methods": reauth_methods(),
+                         "legacy": secretstore.legacy_count(), "inline": secretstore.inline_count()})
 
 
 @bp.post("/vault/init")
@@ -101,10 +102,19 @@ def vault_unseal():
 
 
 def _move_legacy() -> None:
-    """The global secrets of 1.17 and before go into the vault the first time it's open."""
+    """The global secrets of 1.17 and before, and secret settings typed in before 1.27, go into
+    the vault the first time it's open."""
     moved = secretstore.migrate_legacy(g.principal.label)
     if moved:
         audit.record("update", "setting", "vault", summary=f"moved {len(moved)} global secret(s) into the vault under global/: {', '.join(moved)}")
+    # secret settings typed in before 1.27 were encrypted with secret.key only
+    moved, bad = secretstore.migrate_inline(g.principal.label)
+    if moved:
+        audit.record("update", "setting", "vault", summary=f"moved {len(moved)} secret setting(s) into the vault under labdex/: {', '.join(moved[:20])}"
+                     + (" …" if len(moved) > 20 else ""))
+    if bad:
+        audit.record("update", "setting", "vault", summary=f"{len(bad)} secret setting(s) no longer decrypt (secret.key changed) and must be "
+                     f"entered again: {', '.join(bad[:20])}")
     # the agents' job-signing key: a plain one in the data folder moves in now, not at the next job
     from .. import agents
     if agents.signing_store() == "vault" and agents._key_path().exists():
@@ -137,22 +147,74 @@ def vault_passphrase():
 
 
 # ------------------------------------------------------------- confirming who you are
+def reauth_methods(p=None) -> list[str]:
+    """How the caller can confirm who they are before a reveal: their password, a code from
+    their authenticator, or signing in again at the OpenID Connect provider."""
+    from .. import auth, oidc
+    p = p or g.principal
+    if p.user is None or p.via == "token":
+        return []
+    out = []
+    if p.user.password_hash:
+        out.append("password")
+    if auth.mfa_enabled(p.user):
+        out.append("code")
+    if p.via == "session" and p.user.oidc_subject and oidc.enabled():
+        out.append("oidc")
+    return out
+
+
 def _reauth_needed() -> bool:
-    """A browser session of a user with a password confirms it before revealing (every 5 minutes)."""
+    """Every browser user (password, OpenID Connect or a trusted SSO header) confirms who they are
+    before revealing, every 5 minutes. API tokens reveal only when made for it (ApiToken.secrets)."""
+    from .. import auth
+    from ..models import utcnow
     p = g.principal
-    if p.via != "session" or not (p.user and p.user.password_hash):
+    if p.via not in ("session", "sso"):
         return False
+    row = auth.current_session()
+    if row is not None:
+        return row.reauth_at is None or (utcnow() - row.reauth_at).total_seconds() > REAUTH_SECONDS
     return time.time() - float(session.get("reauth_at") or 0) > REAUTH_SECONDS
+
+
+def _mark_reauth() -> None:
+    from .. import auth
+    from ..models import utcnow
+    row = auth.current_session()
+    if row is not None:
+        row.reauth_at = utcnow()
+    else:
+        session["reauth_at"] = time.time()
 
 
 @bp.post("/auth/confirm")
 def auth_confirm():
+    """{password} or {code}: confirms who you are for the next 5 minutes of reveals."""
+    from .. import auth
     p = g.principal
-    if p.via != "session":
-        return err(400, "only browser sessions confirm their password")
-    if not security.verify_password(p.user.password_hash, str(body().get("password") or "")):
-        return err(422, "validation failed", [{"field": "password", "message": "wrong password"}])
-    session["reauth_at"] = time.time()
+    if p.via not in ("session", "sso"):
+        return err(400, "only browser sessions confirm who they are")
+    key = f"{auth.client_ip()}|{p.user.username}|confirm"
+    wait = auth.throttled(key)
+    if wait:
+        return err(429, f"too many attempts; try again in {wait} s")
+    d = body()
+    methods = reauth_methods()
+    if d.get("code") is not None and "code" in methods:
+        ok, field = auth.check_code(p.user, str(d.get("code") or "")), "code"
+    elif "password" in methods:
+        ok, field = security.verify_password(p.user.password_hash, str(d.get("password") or "")), "password"
+    else:
+        return err(409, "there's no way to confirm who you are here: set up two-factor sign-in in your account"
+                   + (", or sign in again with single sign-on" if "oidc" in methods else ""))
+    if not ok:
+        auth.record_failure(key)
+        db.session.commit()
+        return err(422, "validation failed", [{"field": field, "message": f"wrong {field}"}])
+    auth.clear_failures(key)
+    _mark_reauth()
+    db.session.commit()
     return "", 204
 
 
@@ -266,7 +328,7 @@ def vault_reveal(uid):
     if not _can("apply", e):
         return err(403, "revealing needs secret:apply here")
     if _reauth_needed():
-        return err(403, "confirm your password first", [{"field": "password", "message": "reauth"}])
+        return err(403, "confirm who you are first", [{"field": "password", "message": "reauth", "methods": reauth_methods()}])
     d = body()
     field = str(d.get("field") or "")
     try:

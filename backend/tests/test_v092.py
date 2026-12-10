@@ -35,6 +35,7 @@ def test_public_service_validation_and_lint(admin):
     assert svc["public"] and svc["public_port"] == 8443 and svc["public_name"] == "dns.example.com"
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_port_forwards(admin, opn):
     make_public(admin)
     make_instance(admin, "opnsense", "fw", {"url": opn.url, "api_key": opn.KEY, "api_secret": opn.SECRET})
@@ -60,6 +61,7 @@ def test_port_forwards(admin, opn):
     assert opn.nat == []
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_split_horizon(admin):
     make_public(admin)
     t = FakeTechnitium("lab.example.net", zones=["lab.example.net"])

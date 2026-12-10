@@ -23,6 +23,7 @@ def hub():
     srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_beszel_status_widgets_and_sync(admin, hub):
     make_instance(admin, "beszel", "bz", {"url": hub.url, "email": "me@lab", "password": "pw"})
     assert run(admin, "bz", "test")["result"]["message"] == "3 systems in Beszel"
@@ -51,6 +52,7 @@ def test_beszel_status_widgets_and_sync(admin, hub):
     assert ha == {"name": "srv-vm-ha-01", "host": "10.10.100.30", "port": "45876", "users": ["u1"]}
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_beszel_bad_login_and_agent_needs_key(admin, hub):
     make_instance(admin, "beszel", "bz", {"url": hub.url, "email": "me@lab", "password": "nope"})
     job = run(admin, "bz", "test")

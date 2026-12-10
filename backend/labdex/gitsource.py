@@ -325,6 +325,8 @@ def hook_ok(site: Site, headers, body: bytes) -> bool:
     if cfg is None:
         return False
     secret = cfg.get("hook_secret") or ""
+    if not secret:
+        return False  # never accept a hook signed with nothing
     if headers.get("X-Gitlab-Token"):
         return hmac.compare_digest(headers["X-Gitlab-Token"], secret)
     sig = headers.get("X-Hub-Signature-256", "")

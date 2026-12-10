@@ -9,6 +9,8 @@ from labdex import patches
 from .fakes import FakeKube, FakeServer
 from .test_patching_plugin import DNS, MON, runs  # noqa: F401  (fixture)
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 
 class DrainKube(FakeKube):
     """Nodes you can cordon, pods you can evict; `held` pods answer 429 like a PodDisruptionBudget."""

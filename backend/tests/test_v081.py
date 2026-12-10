@@ -20,6 +20,7 @@ def kube():
     srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_nodes_status_and_drift(admin, kube):
     make_tree(admin)
     put_host(admin, "srv-vm-k3s-01", features=["kube.cluster.oak"])

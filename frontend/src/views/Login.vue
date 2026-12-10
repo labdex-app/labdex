@@ -10,6 +10,7 @@ import mark from '../assets/mark.svg'
 import Field from '../components/Field.vue'
 import AdminImport from '../components/AdminImport.vue'
 import Marketplace from '../components/Marketplace.vue'
+import MfaSetup from '../components/MfaSetup.vue'
 import { loadMeta, state } from '../store'
 
 const props = defineProps({ signedIn: { type: Function, required: true } }) // loads labdex; throws if it can't
@@ -27,6 +28,9 @@ const oidc = computed(() => (!setup.value && state.auth?.oidc?.enabled ? state.a
 const passwordForm = computed(() => setup.value || !oidc.value?.only)
 const ssoHref = computed(() => `/api/auth/oidc/login?next=${encodeURIComponent(window.location.pathname === '/' ? '/' : window.location.pathname + window.location.search)}`)
 const busy = ref(false)
+const code = ref('') // the second step of a sign-in with two factors
+const needCode = ref(false)
+const mfaFirst = ref(false) // the first administrator sets up two-factor sign-in before the other steps
 const host = window.location.host
 const created = ref('') // the first administrator, once made: the set-up moves on to what's next
 const step = ref(0)
@@ -53,18 +57,28 @@ async function submit() {
   }
   busy.value = true
   try {
-    await api.post(setup.value ? '/api/auth/setup' : '/api/auth/login', { username: form.username, password: form.password })
+    if (needCode.value) {
+      await api.post('/api/auth/login/mfa', { code: code.value })
+      await props.signedIn()
+      return
+    }
+    const r = await api.post(setup.value ? '/api/auth/setup' : '/api/auth/login', { username: form.username, password: form.password })
+    if (r?.mfa_required) { needCode.value = true; return }
     if (setup.value) {
       created.value = form.username.toLowerCase()
+      if (r?.pending === 'mfa_setup') { mfaFirst.value = true; return } // administrators: a second factor first
       await afterAdmin()
     } else await props.signedIn() // the form stays, busy, until labdex is loaded
   } catch (e) {
     if (e instanceof ApiError && e.errors.length) errors.value = e.fields
+    else if (needCode.value && e instanceof ApiError && e.status === 401 && e.message === 'sign in again') { needCode.value = false; message.value = 'That took too long; sign in again.' }
     else message.value = problem(e)
   } finally {
     busy.value = false
   }
 }
+
+function back() { needCode.value = false; code.value = ''; message.value = '' }
 
 // A wrong password has the server's own words. A bare status (a proxy's 404, a crash) or no answer at all
 // gets a sentence that says it's the server, not the person.
@@ -135,7 +149,13 @@ function go(to) {
           </li>
         </ol>
       </aside>
-      <form v-if="step === 0" class="s-body" @submit.prevent="submit">
+      <section v-if="step === 0 && mfaFirst" class="s-body">
+        <div class="label">Step 1 of {{ STEPS.length }}</div>
+        <h1>Two-factor sign-in</h1>
+        <p class="muted m-0">Administrators sign in with a password and a code from their phone.</p>
+        <div class="mt-3"><MfaSetup @done="mfaFirst = false; afterAdmin()" /></div>
+      </section>
+      <form v-else-if="step === 0" class="s-body" @submit.prevent="submit">
         <div class="label">Step 1 of {{ STEPS.length }}</div>
         <h1>The first administrator</h1>
         <p class="muted m-0">Nobody has signed in yet. You can add more people, groups and single sign-on afterwards.</p>
@@ -145,7 +165,7 @@ function go(to) {
             <input v-model.trim="form.username" type="text" autocomplete="username" autofocus required spellcheck="false">
           </Field>
           <span></span>
-          <Field label="Password" :error="errors.password" hint="At least 10 characters">
+          <Field label="Password" :error="errors.password" hint="At least 10 characters, not an example from the docs">
             <input v-model="form.password" type="password" autocomplete="new-password" required>
           </Field>
           <Field label="Password again" :error="errors.password2">
@@ -238,7 +258,14 @@ function go(to) {
         </div>
         <div v-if="message" class="errbox mt-3 mb-0" role="alert">{{ message }}</div>
         <a v-if="oidc && !passwordForm" :href="ssoHref" class="btn primary go sso">Sign in with {{ oidc.name }}</a>
-        <div v-if="passwordForm" class="stack">
+        <div v-if="passwordForm && needCode" class="stack">
+          <Field label="Code from your authenticator" :error="errors.code" hint="Or one of your recovery codes">
+            <input v-model.trim="code" type="text" inputmode="numeric" autocomplete="one-time-code" autofocus required spellcheck="false" class="mono">
+          </Field>
+          <button class="btn primary go" :disabled="busy || !code">{{ busy ? 'Checking…' : 'Sign in' }}</button>
+          <button type="button" class="btn ghost go" @click="back">Back</button>
+        </div>
+        <div v-else-if="passwordForm" class="stack">
           <Field label="Username" :error="errors.username">
             <input v-model.trim="form.username" type="text" autocomplete="username" autofocus required spellcheck="false">
           </Field>

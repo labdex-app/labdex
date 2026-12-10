@@ -115,6 +115,7 @@ def snoop(admin, tmp_path, app):
     return data
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_isolated_flag(admin, snoop):
     p = admin.get("/api/plugins/snoop").get_json()
     assert p["isolated"] and p["trust"]["status"] == "unsigned"
@@ -123,6 +124,7 @@ def test_isolated_flag(admin, snoop):
     assert st["mode"] == "on" and st["level"] in ("full", "partial")
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_plugin_api_works_isolated(admin, snoop):
     job = run(admin, "snoop", "probe")
     assert job["status"] == "succeeded", job
@@ -142,6 +144,7 @@ def test_plugin_api_works_isolated(admin, snoop):
 
 
 @needs_landlock
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_locked_out_of_labdex(admin, snoop):
     out = run(admin, "snoop", "probe")["result"]["out"]
     assert out["target"].startswith("blocked")  # secret.key in labdex's data folder
@@ -152,6 +155,7 @@ def test_locked_out_of_labdex(admin, snoop):
         assert run(admin, "snoop", "probe")["result"]["out"]["target"].startswith("blocked"), target
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_plans_exports_and_failures(admin, snoop):
     plan = run(admin, "snoop", "tidy")
     d = admin.get(f"/api/jobs/{plan['id']}").get_json()
@@ -170,6 +174,7 @@ def test_plans_exports_and_failures(admin, snoop):
     assert '"value": 42' in json.dumps(admin.get("/api/widgets").get_json())
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_off_runs_inside(admin, snoop, app):
     from labdex.plugins import installer
     app.config["LABDEX_PLUGIN_SANDBOX"] = "off"
@@ -179,6 +184,7 @@ def test_off_runs_inside(admin, snoop, app):
     assert out["target"].startswith("READ")  # which is why it's on by default
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_strict_without_landlock(admin, snoop, app, monkeypatch):
     monkeypatch.setattr(sandbox, "_abi", 0)
     app.config["LABDEX_PLUGIN_SANDBOX"] = "strict"

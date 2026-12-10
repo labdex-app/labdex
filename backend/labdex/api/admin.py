@@ -22,12 +22,12 @@ def user_dict(u: User) -> dict:
             "active": u.active, "groups": [gr.name for gr in u.groups], "has_password": bool(u.password_hash),
             "created_at": u.created_at.isoformat() + "Z",
             "last_login": u.last_login.isoformat() + "Z" if u.last_login else None,
-            "tokens": len(u.tokens)}
+            "tokens": len(u.tokens), "mfa": bool(u.mfa and u.mfa.get("secret"))}
 
 
 def _snapshot_user(u: User) -> dict:
     d = user_dict(u)
-    for k in ("created_at", "last_login", "tokens", "has_password", "id"):
+    for k in ("created_at", "last_login", "tokens", "has_password", "id", "mfa"):
         d.pop(k)
     return d
 
@@ -74,13 +74,21 @@ def admin_update_user(uid):
         user.active = bool(data.get("active", user.active))
     if "groups" in data:
         user.groups = _groups_by_name(data["groups"])
+    notes = []
     if data.get("password"):
-        if len(str(data["password"])) < security.MIN_PASSWORD:
-            raise store.ValidationError([{"field": "password", "message": f"at least {security.MIN_PASSWORD} characters"}])
+        problem = security.password_problem(str(data["password"]), user.username)
+        if problem:
+            raise store.ValidationError([{"field": "password", "message": problem}])
         user.password_hash = security.hash_password(str(data["password"]))
+        notes.append("password reset by an administrator")
+    if data.get("reset_mfa") and user.mfa:
+        user.mfa = None  # a lost phone: the user sets up a new device at the next sign-in
+        notes.append("two-factor sign-in reset by an administrator")
+    if notes or user.active is False:
+        from .. import auth
+        auth.end_sessions(user, keep=getattr(g.principal, "session_id", None) if user.id == g.principal.user.id else None)
     after = _snapshot_user(user)
-    audit.record("update", "user", user.username, before, after,
-                 summary=None if not data.get("password") else "password reset by an administrator")
+    audit.record("update", "user", user.username, before, after, summary="; ".join(notes) or None)
     db.session.commit()
     return jsonify(user_dict(user))
 

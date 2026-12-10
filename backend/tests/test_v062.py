@@ -13,6 +13,8 @@ from labdex.plugins import installer
 
 from .test_plugins import write_plugin
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 DEMO = """
 id: demo
 name: Demo
