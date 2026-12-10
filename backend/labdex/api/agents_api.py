@@ -135,6 +135,11 @@ def agent_enrol():
     data = body()
     if str(data.get("protocol", protocol.PROTOCOL)) != str(protocol.PROTOCOL):
         return err(426, f"this labdex speaks agent protocol {protocol.PROTOCOL}")
+    try:  # before the token is used: an enrolment that can't hand out the key must not spend it
+        signing_key = agents.public_key()
+    except agents.SigningUnavailable as e:
+        db.session.rollback()
+        return err(503, f"enrolment can't finish now: {e}")
     try:
         a, key, cert = agents.enrol(str(data.get("token", "")), data, auth.client_ip())
     except agents.AgentError as e:
@@ -144,7 +149,7 @@ def agent_enrol():
         db.session.rollback()
         return err(403, "this agent runs as root, and the token doesn't allow root for this host")
     db.session.commit()
-    out = {"agent_id": a.id, "key": key, "host": a.host, "signing_key": agents.public_key(), "protocol": protocol.PROTOCOL}
+    out = {"agent_id": a.id, "key": key, "host": a.host, "signing_key": signing_key, "protocol": protocol.PROTOCOL}
     if cert:
         out |= {"client_cert": cert, "ca_cert": agent_pki.ca_pem()}
     return jsonify(out)
@@ -231,7 +236,10 @@ def list_agents():
         h = store.find_host(a.host)
         if h is not None and sites.in_scope(h.site) and g.principal.can("host", "view", rbac.host_facts(store.host_access(h))):
             out.append(agents.to_dict(a))
-    return jsonify({"agents": out, "job_types": agents.JOB_TYPES, "capabilities": list(agents.CAPABILITIES)})
+    mode = agent_pki.mode()
+    return jsonify({"agents": out, "job_types": agents.JOB_TYPES, "capabilities": list(agents.CAPABILITIES),
+                    "mtls": {"mode": mode, "configured": agent_pki.configured()},
+                    "signing": agents.signing_status()})
 
 
 @bp.get("/hosts/<name>/agent")
@@ -285,6 +293,8 @@ def renew_host_agent_cert(name):
         return err(409, "client certificates are off (LABDEX_AGENT_MTLS=off)")
     if not agents.linked(a):
         return err(409, "the agent isn't linked; it renews on its own when it links with a certificate that runs out soon")
+    if a.cert_sha256 and not a.link_cert:
+        return err(409, "the agent's link didn't present its certificate, so it can't renew it: reroll the key instead")
     current_app.extensions["labdex"].setdefault("agent_renew", set()).add(a.id)
     audit.record("cert-renew", "agent", a.host, summary=f"new client certificate asked for agent {a.id}")
     db.session.commit()
@@ -464,8 +474,8 @@ def _link(ws) -> None:
                         said_hello = True
                         agent_pipes.linked(agent_id, send, gone)
                         send({"t": "welcome", "host": a.host, "heartbeat": protocol.HEARTBEAT, "server_time": utcnow().timestamp()})
-                        if mtls != "off" and msg.get("certs") and (msg.get("cert_sha256") != a.cert_sha256 or
-                                                                   agent_pki.needs_renewal(a.cert_not_after)):
+                        if mtls != "off" and msg.get("certs") and agent_pki.may_renew(a, der) and (
+                                msg.get("cert_sha256") != a.cert_sha256 or agent_pki.needs_renewal(a.cert_not_after)):
                             # it has no certificate, not the latest one, or one that runs out within 30 days
                             send({"t": "renew"})
                     elif t == "heartbeat":
@@ -476,6 +486,10 @@ def _link(ws) -> None:
                         agents.acked(a, msg.get("id"))
                     elif t == "result":
                         agents.finished(a, msg)
+                    elif t == "csr" and mtls != "off" and not agent_pki.may_renew(a, der):
+                        audit.record("refuse", "agent", a.host, actor=(f"agent:{a.host}", "agent"),
+                                     summary=f"agent {a.id} asked for a certificate on a link without its current one")
+                        send({"t": "cert", "error": "a new certificate needs a link that presents the current one"})
                     elif t == "csr" and mtls != "off":
                         try:
                             send({"t": "cert", "cert": agents.renew_cert(a, str(msg.get("csr", ""))), "ca": agent_pki.ca_pem()})
@@ -485,12 +499,16 @@ def _link(ws) -> None:
                         data = agents.bundle(a, str(msg.get("sha256", "")))
                         send({"t": "bundle", "sha256": msg.get("sha256")} |
                              ({"data": protocol.b64(data)} if data is not None else {"error": "no such bundle for a job of this agent"}))
-            if said_hello and agent_id in renew and mtls != "off" and certs:
+            if said_hello and agent_id in renew and mtls != "off" and certs and agent_pki.may_renew(a, der):
                 renew.discard(agent_id)  # asked on the Agent tab (renew_host_agent_cert)
                 send({"t": "renew"})
             if said_hello:
                 for j in agents.to_send(a):
-                    send(agents.signed(j))
+                    try:
+                        job_msg = agents.signed(j)
+                    except agents.SigningUnavailable:
+                        break  # the vault is sealed: the job waits (and expires if it stays so)
+                    send(job_msg)
                     j.status, j.sent_at = "sent", utcnow()
             db.session.commit()
     except Exception:  # a dropped link; the agent reconnects

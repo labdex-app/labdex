@@ -30,14 +30,68 @@ _URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^/\s:@]*:)[^@/\s]+@", re.I)
 MASK = "***"
 
 
+# Short flags that carry a password for known tools, where the generic rules can't tell them from a
+# port: mysql -pSECRET, sshpass -p SECRET, redis-cli -a SECRET. Joined only: -p alone makes mysql ask.
+_JOINED_PASSWORD = dict.fromkeys(("mysql", "mysqldump", "mysqladmin", "mysqlimport", "mysqlcheck", "mysqlshow",
+                                  "mysqlpump", "mysqlbinlog", "mariadb", "mariadb-dump", "mariadb-admin",
+                                  "mariadb-import", "mariadb-check", "mariadb-show"), "-p")
+_PASSWORD_FLAG = {"sshpass": "-p", "redis-cli": "-a", "mongo": "-p", "mongosh": "-p",
+                  "mongodump": "-p", "mongorestore": "-p", "mongoexport": "-p", "mongoimport": "-p"}
+# user:password (curl -u) and user%password (smbclient -U)
+_USER_PASSWORD = {"curl": ("-u", ":"), "smbclient": ("-U", "%")}
+
+
+def _tool(argv0: str) -> str:
+    """The program's name without its folder ('' for a process title like 'nginx: master')."""
+    return "" if " " in argv0 or ":" in argv0 else argv0.rsplit("/", 1)[-1]
+
+
+def _mask_user(v: str, sep: str) -> str:
+    i = v.find(sep)
+    return v[:i + len(sep)] + MASK if i >= 0 else v
+
+
 def redact(argv: list[str]) -> list[str]:
-    """A command line with secrets masked: the value after a secret flag, in a secret assignment, in a URL."""
-    out, hide_next = [], False
-    for a in argv:
+    """A command line with secrets masked: the value after a secret flag, in a secret assignment, in a URL,
+    and the password flags of the tools above."""
+    out, hide_next, user_next = [], False, ""
+    tool = _tool(argv[0]) if argv else ""
+    for i, a in enumerate(argv):
         if hide_next:
             out.append(MASK)
             hide_next = False
             continue
+        if user_next:
+            out.append(_mask_user(a, user_next))
+            user_next = ""
+            continue
+        if i > 0 and tool:
+            f = _JOINED_PASSWORD.get(tool)
+            if f and a.startswith(f) and len(a) > len(f):
+                out.append(f + MASK)
+                continue
+            f = _PASSWORD_FLAG.get(tool)
+            if f and a.startswith(f):
+                tool = ""  # one password: sshpass -p x ssh -p 2222 keeps ssh's port
+                if a == f:
+                    out.append(a)
+                    hide_next = True
+                else:
+                    out.append(f + MASK)
+                continue
+            up = _USER_PASSWORD.get(tool)
+            if up:
+                flag, sep = up
+                if a in (flag, "--user"):
+                    out.append(a)
+                    user_next = sep
+                    continue
+                if a.startswith("--user="):
+                    out.append("--user=" + _mask_user(a[7:], sep))
+                    continue
+                if a.startswith(flag) and len(a) > len(flag) and not a.startswith("--"):
+                    out.append(flag + _mask_user(a[len(flag):], sep))
+                    continue
         m = _SECRET_FLAG.match(a)
         if m:
             if m.group(2) is None:

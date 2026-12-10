@@ -96,7 +96,9 @@ def fake_proc(tmp_path):
 # ----------------------------------------------------------------------------- a live hub
 @pytest.fixture
 def hub(loaded, admin, tmp_path, monkeypatch):
+    """Plain http, so no client certificate ever arrives: like a proxy that doesn't pass it on."""
     loaded.config["LABDEX_DATA_DIR"] = str(tmp_path / "data")
+    loaded.config["LABDEX_AGENT_MTLS"] = "optional"
     monkeypatch.setattr(protocol, "HEARTBEAT", 1)
     server = make_server("127.0.0.1", 0, loaded, threaded=True)
     t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -763,11 +765,11 @@ def test_mtls_certificate_checks(hub, loaded):
     loaded.config["LABDEX_TRUSTED_PROXIES"] = []
 
 
-def test_mtls_renewal_over_the_link(hub):
+def test_mtls_renewal_over_the_link(tls_hub):
     from datetime import timedelta
 
     from labdex.models import utcnow
-    cfg, creds = enrol(hub)
+    cfg, creds = tls_enrol(tls_hub)
     old = core.certificate_info(cfg.state_dir)["sha256"]
     a = db.session.get(Agent, creds["agent_id"])
     a.cert_not_after = utcnow() + timedelta(days=10)  # runs out soon
@@ -875,8 +877,9 @@ def test_reroll_keeps_the_old_key_until_the_new_one_enrols(hub):
     assert db.session.get(Agent, old).revoked_at is not None
 
 
-def test_renew_certificate_now(hub, loaded):
-    cfg, creds = enrol(hub)
+def test_renew_certificate_now(tls_hub, loaded):
+    hub = tls_hub
+    cfg, creds = tls_enrol(hub)
     # not linked: nothing to ask
     r = hub["admin"].post(f"/api/hosts/{DNS}/agent/cert")
     assert r.status_code == 409 and "linked" in r.get_json()["error"]
@@ -1042,3 +1045,166 @@ def test_agent_ca_is_p384(app, tmp_path):
     leaf = x509.load_pem_x509_certificate(agent_pki.issue(csr, "1a2b3c4d")[0].encode())
     assert isinstance(leaf.public_key().curve, ec.SECP384R1) and leaf.signature_hash_algorithm.name == "sha384"
     app.extensions["labdex"].pop("agent_ca", None)
+
+
+# ----------------------------------------------------------------------------- hardening (audit 2026-12-10)
+def test_a_certificate_once_used_is_required_on_every_link(tls_hub, loaded):
+    """M1: optional mode, but the agent linked with its certificate: the key alone no longer links."""
+    loaded.config["LABDEX_AGENT_MTLS"] = "optional"
+    cfg, creds = tls_enrol(tls_hub)
+    a = db.session.get(Agent, creds["agent_id"])
+    assert not a.cert_pinned  # optional: not before the first link shows the certificate gets through
+    agent, th, out = start(cfg, creds)
+    wait(lambda: db.session.get(Agent, creds["agent_id"]).cert_pinned)
+    agent.stop()
+    th.join(10)
+    from labdex import agent_pki
+    a = db.session.get(Agent, creds["agent_id"])
+    db.session.refresh(a)
+    assert "linked with its client certificate before" in agent_pki.check(a, None)
+    assert db.session.scalars(db.select(AuditEvent).where(AuditEvent.action == "cert")).first() is not None
+    # a link with the key but without the certificate is refused, and the agent keeps trying
+    os.remove(os.path.join(cfg.state_dir, core.CLIENT_PEM))
+    logs = []
+    agent, th, out = start(cfg, creds, logs=logs)
+    wait(lambda: any("client certificate" in m for m in logs))
+    assert "refused" not in out
+    agent.stop()
+
+
+def test_a_certificate_needs_the_current_one(hub, loaded):
+    """M1: the key alone can't get a new certificate once one is on record."""
+    from labdex import agent_pki
+    cfg, creds = enrol(hub)
+    a = db.session.get(Agent, creds["agent_id"])
+    assert a.cert_sha256 and not a.cert_pinned
+    assert not agent_pki.may_renew(a, None) and agent_pki.may_renew(a, b"presented")
+    a.cert_sha256 = ""
+    assert agent_pki.may_renew(a, None)  # none on record yet: the first one is fine
+    db.session.rollback()
+    # over a live link without the certificate: no renewal asked, a csr is refused and audited
+    from datetime import timedelta
+
+    from labdex.models import utcnow
+    a = db.session.get(Agent, creds["agent_id"])
+    old = a.cert_sha256
+    a.cert_not_after = utcnow() + timedelta(days=10)
+    db.session.commit()
+    agent, th, out = start(cfg, creds)
+    wait(lambda: agents.linked(db.session.get(Agent, creds["agent_id"])))
+    r = hub["admin"].post(f"/api/hosts/{DNS}/agent/cert")
+    assert r.status_code == 409 and "reroll" in r.get_json()["error"]
+    time.sleep(2)
+    a = db.session.get(Agent, creds["agent_id"])
+    db.session.refresh(a)
+    assert a.cert_sha256 == old
+    agent.stop()
+
+
+def test_mtls_default_is_required_on_a_new_install(loaded, admin):
+    from labdex import agent_pki
+    from labdex.models import Setting
+    loaded.config["LABDEX_AGENT_MTLS"] = ""
+    assert agent_pki.mode() == "required" and not agent_pki.configured()
+    # an install that had agents before keeps optional (the migration writes this)
+    db.session.add(Setting(key=agent_pki.DEFAULT_SETTING, value="optional"))
+    db.session.commit()
+    assert agent_pki.mode() == "optional"
+    loaded.config["LABDEX_AGENT_MTLS"] = "required"
+    assert agent_pki.mode() == "required" and agent_pki.configured()
+    body = admin.get("/api/agents").get_json()
+    assert body["mtls"] == {"mode": "required", "configured": True}
+
+
+def test_signing_key_lives_in_the_vault(loaded, admin, tmp_path):
+    """M3: a plain key moves into the vault (same key), the file goes, and nothing is signed while sealed."""
+    from labdex import keyvault
+    from labdex.models import VaultEntry
+    loaded.config["LABDEX_DATA_DIR"] = str(tmp_path / "data")
+    loaded.extensions["labdex"].pop("agent_signing_key", None)
+    loaded.extensions["labdex"].pop("agent_signing_public", None)
+    assert agents.signing_store() == "plain"
+    before = agents.public_key()
+    path = tmp_path / "data" / "agent-signing.key"
+    assert path.exists() and admin.get("/api/agents").get_json()["signing"]["store"] == "plain"
+    r = admin.post("/api/vault/init", json={"passphrase": "correct horse battery staple"})
+    assert r.status_code == 200, r.get_json()
+    assert not path.exists()  # moved in as the vault was set up
+    assert agents.signing_store() == "vault"
+    assert agents.public_key() == before  # the agents keep the key they pinned
+    assert db.session.scalar(db.select(VaultEntry).where(VaultEntry.path == agents.VAULT_PATH)) is not None
+    keyvault.seal()
+    with pytest.raises(agents.SigningUnavailable):
+        agents.signing_key()
+    assert agents.public_key() == before  # enrolment still hands out the pinned key
+    assert admin.get("/api/agents").get_json()["signing"] == {"store": "vault", "ready": False, "plain_file": False}
+    keyvault.unseal("correct horse battery staple")
+    assert agents.public_key() == before
+    # the entry deleted while agents are enrolled: say so rather than make a key they'd refuse
+    loaded.extensions["labdex"].pop("agent_signing_key", None)
+    db.session.delete(db.session.scalar(db.select(VaultEntry).where(VaultEntry.path == agents.VAULT_PATH)))
+    db.session.add(Agent(id="0000cafe", host=DNS, key_hash="x"))
+    db.session.commit()
+    with pytest.raises(agents.SigningUnavailable, match="missing"):
+        agents.signing_key()
+    keyvault.seal()  # the vault's key is this process's: don't hand it to the next test
+
+
+def test_signing_key_from_a_mounted_file(loaded, tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key = Ed25519PrivateKey.generate()
+    f = tmp_path / "signing.pem"
+    f.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    loaded.config["LABDEX_AGENT_SIGNING_KEY_FILE"] = str(f)
+    loaded.extensions["labdex"].pop("agent_signing_key", None)
+    try:
+        assert agents.signing_store() == "file"
+        raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        assert agents.public_key() == protocol.b64(raw)
+        loaded.config["LABDEX_AGENT_SIGNING_KEY_FILE"] = str(tmp_path / "gone.pem")
+        loaded.extensions["labdex"].pop("agent_signing_key", None)
+        with pytest.raises(agents.SigningUnavailable):
+            agents.signing_key()
+    finally:
+        loaded.config["LABDEX_AGENT_SIGNING_KEY_FILE"] = ""
+        loaded.extensions["labdex"].pop("agent_signing_key", None)
+
+
+def test_an_enrolment_token_is_used_once_even_in_a_race(loaded, admin, monkeypatch):
+    """L3: the check and the use are one statement, so a request that read the token as unused
+    loses when another one used it in between."""
+    from labdex import store
+    from labdex.models import AgentToken, utcnow
+    loaded.config["LABDEX_AGENT_MTLS"] = "optional"
+    tok = admin.post(f"/api/hosts/{DNS}/agent/token", json={}).get_json()["token"]
+    db.session.commit()
+    real = store.find_host
+
+    def other_request_wins(name):  # runs between the check and the use
+        with db.engine.begin() as conn:
+            conn.execute(db.update(AgentToken).values(used_at=utcnow()))
+        return real(name)
+    monkeypatch.setattr(store, "find_host", other_request_wins)
+    with pytest.raises(agents.AgentError, match="used"):
+        agents.enrol(tok, {"hostname": "x"})
+
+
+def test_jobs_wait_while_the_vault_is_sealed(hub):
+    """M3: a sealed vault holds jobs back; the link stays, and they go out once it is unsealed."""
+    from labdex import keyvault
+    cfg, creds = enrol(hub)
+    assert hub["admin"].post("/api/vault/init", json={"passphrase": "correct horse battery staple"}).status_code == 200
+    agent, th, out = start(cfg, creds)
+    wait(lambda: agents.linked(db.session.get(Agent, creds["agent_id"])))
+    keyvault.seal()
+    j = agents.queue(db.session.get(Agent, creds["agent_id"]), "ping")
+    db.session.commit()
+    time.sleep(2)
+    db.session.expire_all()
+    assert db.session.get(AgentJob, j.id).status == "queued"
+    assert agents.linked(db.session.get(Agent, creds["agent_id"]))
+    keyvault.unseal("correct horse battery staple")
+    wait(lambda: db.session.get(AgentJob, j.id).status == "succeeded")
+    agent.stop()
+    keyvault.seal()  # the vault's key is this process's: don't hand it to the next test

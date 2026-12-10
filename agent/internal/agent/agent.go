@@ -472,7 +472,7 @@ func (a *Agent) take(message map[string]any) {
 			return
 		}
 		defer func() { <-a.slots }()
-		a.run(env)
+		a.run(env, message)
 	}()
 }
 
@@ -483,10 +483,11 @@ func (a *Agent) refuse(env *protocol.Envelope, why string, answer bool) {
 	}
 }
 
-func (a *Agent) run(env *protocol.Envelope) {
+func (a *Agent) run(env *protocol.Envelope, message map[string]any) {
 	started := time.Now()
 	ctx := &jobs.Context{Runner: a.Runner, Allow: a.Cfg.Allow, StateDir: a.Cfg.StateDir, FetchBundle: a.fetchBundle,
-		OpenSession: a.openSession, WriteLock: &a.writeLock, SSHUsers: a.Cfg.SSHUsers}
+		OpenSession: a.openSession, WriteLock: &a.writeLock, SSHUsers: a.Cfg.SSHUsers,
+		Signed: signedText(message)}
 	var result map[string]any
 	ok, errText := true, ""
 	func() {
@@ -631,4 +632,15 @@ func Health(stateDir string, now time.Time) (bool, string) {
 		return false, fmt.Sprintf("the hub last answered %.0f s ago", age)
 	}
 	return true, fmt.Sprintf("the hub answered %.0f s ago", age)
+}
+
+// signedText is the job message as the hub signed it (the job text stays byte for byte), for a
+// root side that checks the signature itself.
+func signedText(message map[string]any) []byte {
+	out := map[string]any{"t": "job", "job": message["job"], "sig": message["sig"]}
+	if alg, ok := message["alg"]; ok {
+		out["alg"] = alg
+	}
+	raw, _ := json.Marshal(out)
+	return raw
 }

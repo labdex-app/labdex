@@ -97,6 +97,17 @@ REDACT = [
     ["redis-server", "*:6379"],
     ["java", "-Dpassword=x", "-jar", "a.jar"],
     ["nginx: master process /usr/sbin/nginx"],
+    # known tools' short password flags (audit L2); -p elsewhere stays a port
+    ["/usr/bin/mysql", "-uroot", "-phunter2", "-P", "3306", "app"],
+    ["mysqldump", "-p", "app"],
+    ["sshpass", "-p", "hunter2", "ssh", "-p", "2222", "admin@host.example.com"],
+    ["sshpass", "-phunter2", "ssh", "host"],
+    ["redis-cli", "-a", "hunter2", "-p", "6379"],
+    ["mongosh", "-u", "admin", "-p", "hunter2"],
+    ["curl", "-u", "bob:pw", "https://example.com"],
+    ["curl", "-ubob:pw", "--user=alice:pw2", "-u", "token-only", "https://example.com"],
+    ["smbclient", "//nas/share", "-U", "bob%pw"],
+    ["myapp", "-p", "8080", "-phello"],
 ]
 
 SS = """\

@@ -66,11 +66,15 @@ def create_app(config: dict | None = None) -> Flask:
         LABDEX_TRUSTED_PROXIES=_env_list("LABDEX_TRUSTED_PROXIES"),
         # host agents' client certificates (agent_pki.py): off | optional | required, and the header a
         # trusted reverse proxy passes the certificate in
-        LABDEX_AGENT_MTLS=(os.environ.get("LABDEX_AGENT_MTLS", "optional").strip().lower() or "optional"),
+        # unset: the install's default (agent_pki.mode: required, optional where agents came before)
+        LABDEX_AGENT_MTLS=os.environ.get("LABDEX_AGENT_MTLS", "").strip().lower(),
         LABDEX_AGENT_PQ=(os.environ.get("LABDEX_AGENT_PQ", "prefer").strip().lower() or "prefer"),
         LABDEX_AGENT_CERT_HEADER=os.environ.get("LABDEX_AGENT_CERT_HEADER", "").strip(),
         # the Go agent's binaries (labdex-agent-linux-<arch>); the image builds them into labdex/agent/bin
         LABDEX_AGENT_BIN_DIR=os.environ.get("LABDEX_AGENT_BIN_DIR", "").strip(),
+        # the agents' job-signing key from a file mounted read-only outside the data folder, instead
+        # of the vault (agents.signing_key)
+        LABDEX_AGENT_SIGNING_KEY_FILE=os.environ.get("LABDEX_AGENT_SIGNING_KEY_FILE", "").strip(),
         # OpenID Connect sign-in (see oidc.py)
         LABDEX_OIDC_ISSUER=os.environ.get("LABDEX_OIDC_ISSUER", "").strip(),
         LABDEX_OIDC_CLIENT_ID=os.environ.get("LABDEX_OIDC_CLIENT_ID", "").strip(),

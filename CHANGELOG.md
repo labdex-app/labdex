@@ -10,6 +10,30 @@
   The API answers the same way under `/api/sites/<site>/…` (reads; 404 for a site that doesn't
   exist). Old `?site=` addresses move to the path; `?site=` still works on the API. The *Networks*
   and *Updates* pages lost their own site pickers. See *Guide › Sites*.
+- **Security: agent hardening** (audit of 2026-12-10, M1, M3, M7, L1 to L3).
+  - **Client certificates are sticky.** Once an agent has linked with its certificate, labdex
+    refuses its links without one, in `optional` mode too, and signs a new certificate only on a
+    link that presented the current one: a stolen agent key alone can't link or get a certificate.
+    `LABDEX_AGENT_MTLS` now defaults to `required` on a new install; an install that already had
+    agents keeps `optional` (migration 0049 records it). The Agents page warns while it isn't
+    `required` and counts links without a certificate. **Renew certificate** needs a link that
+    presented it.
+  - **The job-signing key lives in the vault** (`labdex/agent-signing-key`), like the Ansible SSH
+    CA. An existing `<data>/agent-signing.key` moves in when the vault is set up or unsealed, and
+    the file is overwritten and removed; it is the same key, so agents keep working. labdex signs
+    jobs only while the vault is unsealed: after a restart, jobs wait until an administrator
+    unseals it. Without a vault the key stays a plain file and the Agents page warns.
+    `LABDEX_AGENT_SIGNING_KEY_FILE` reads it from a file mounted read-only instead.
+  - **SSH keys: the root side checks the hub's signature itself.** `ssh-keys apply` reads the
+    signed job, not a list of keys, and checks it against the key and agent id that `install.sh`
+    pins as root (`labdex-agent pin-hub`, `/etc/labdex-agent/hub.json`); it refuses replays. The
+    agent's own user can no longer write login keys. **Breaking:** hosts set up with `--ssh-keys`
+    before need the install command again (**Reroll key**) or `sudo labdex-agent pin-hub`.
+  - Discovery masks the short password flags of known tools (`mysql -p…`, `sshpass -p`,
+    `redis-cli -a`, `curl -u user:…`, `smbclient -U user%…`).
+  - An enrolment token can't be used twice by two requests at the same moment.
+  - Docs: for Ansible through the agent, the host's sudo rule is the gate for become.
+
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
   `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
   `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure

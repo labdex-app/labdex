@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 
-from flask import g, jsonify, request, session
+from flask import current_app, g, jsonify, request, session
 
 from .. import audit, keyvault, rbac, secretstore, security, store
 from ..models import VaultEntry, VaultVersion, db
@@ -105,6 +105,13 @@ def _move_legacy() -> None:
     moved = secretstore.migrate_legacy(g.principal.label)
     if moved:
         audit.record("update", "setting", "vault", summary=f"moved {len(moved)} global secret(s) into the vault under global/: {', '.join(moved)}")
+    # the agents' job-signing key: a plain one in the data folder moves in now, not at the next job
+    from .. import agents
+    if agents.signing_store() == "vault" and agents._key_path().exists():
+        try:
+            agents.signing_key(g.principal.label)
+        except agents.SigningUnavailable as exc:
+            current_app.logger.warning("agent job-signing key not moved into the vault: %s", exc)
 
 
 @bp.post("/vault/seal")
