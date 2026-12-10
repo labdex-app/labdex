@@ -320,8 +320,10 @@ def _job(job_id: int, action="view") -> Job:
 def list_jobs():
     p = g.principal
     q = db.select(Job).order_by(Job.id.desc())
-    if request.args.get("status"):
-        q = q.where(Job.status == request.args["status"])
+    if request.args.get("status"):  # one status, or several: status=planned,approved
+        q = q.where(Job.status.in_([x for x in request.args["status"].split(",") if x]))
+    if request.args.get("mode"):  # the Changes page asks for plans only, so runs can't push them off the first page
+        q = q.where(Job.mode == request.args["mode"])
     if request.args.get("integration"):
         integ = db.session.scalar(db.select(Integration).where(Integration.name == request.args["integration"]))
         q = q.where(Job.integration_id == (integ.id if integ else -1))

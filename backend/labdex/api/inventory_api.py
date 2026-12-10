@@ -29,6 +29,13 @@ def meta():
     hosts = [e for e in store.host_index() if p.can("host", "view", e["facts"])]
     nets = [n for n in db.session.scalars(db.select(Network)) if p.can("network", "view", rbac.network_facts(store.network_to_dict(n)))]
     m["counts"] = {"hosts": len(hosts), "networks": len(nets)}
+    # the sidebar shows the numbers of the site picked in the site switcher
+    by_site: dict[str, dict[str, int]] = {s["code"]: {"hosts": 0, "networks": 0} for s in m.get("sites", [])}
+    for e in hosts:
+        by_site.setdefault(e["host"]["site"], {"hosts": 0, "networks": 0})["hosts"] += 1
+    for n in nets:
+        by_site.setdefault(n.site, {"hosts": 0, "networks": 0})["networks"] += 1
+    m["site_counts"] = by_site
     m["version"] = current_app.config["LABDEX_VERSION"]
     from .about_api import project_url
     m["project_url"] = project_url()  # the top bar's link to the project, and Help

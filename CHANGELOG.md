@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fix:** the sidebar follows the site switcher. With a site picked, *Hosts* and *Networks* show
+  that site's numbers instead of every site's, and the *Changes* badge counts that site's plans
+  waiting for review (plus those of integrations without a site). `/api/meta` has
+  `site_counts`, and the `pending` event carries `sites`.
+- **Fix:** *Changes* could show a badge with nothing under *Open*: the page only looked at the 100
+  newest jobs, so scheduled runs pushed older plans out of it. It now asks for plans only, and for
+  every open plan. `/api/jobs` takes `mode=` and several statuses (`status=planned,approved`).
 - **Fix:** a scheduled plugin action ran on every scheduler tick (about every 30 seconds) once it
   had run twice, because its last run time was never saved. It now runs once per interval again.
   Instances with scheduled actions may hold many old job rows from it.

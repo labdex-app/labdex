@@ -65,6 +65,9 @@ def test_budget_1000_hosts(big):
     try:
         for path, budget in BUDGET_MS.items():
             assert big.get(path).status_code == 200, path  # warm the per-revision caches
+            # collect now, so a full collection that earlier requests ran up doesn't land in this one:
+            # which route paid for it moved with any unrelated change in allocations
+            gc.collect()
             n = len(spans)
             t = time.perf_counter()
             r = big.get(path)

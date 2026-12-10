@@ -2,7 +2,7 @@
 
 One stream per browser tab: GET /api/events[?job=<id>]. Events:
 
-    pending   {"count": n}                       plans waiting for review (visible to you)
+    pending   {"count": n, "sites": {code: n}}   plans waiting for review (visible to you), per site
     job       {...job summary...}                when the watched job changes state
     log       {"text": "...new lines..."}        new output of the watched job
     revision  {"rev": n}                         something changed (newest history event); the UI drops its cache
@@ -55,12 +55,14 @@ def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def _pending(p) -> int:
-    n = 0
+def _pending(p) -> dict:
+    """Plans waiting for review: in all, and per site ("" for integrations without one), for the site switcher."""
+    by_site: dict[str, int] = {}
     for j in db.session.scalars(db.select(Job).where(Job.status == "planned")):
         if j.integration and p.can("integration", "view", rbac.named_facts(j.integration.name)):
-            n += 1
-    return n
+            site = j.integration.site or ""
+            by_site[site] = by_site.get(site, 0) + 1
+    return {"count": sum(by_site.values()), "sites": by_site}
 
 
 @bp.get("/events")
@@ -90,7 +92,7 @@ def events():
                 pend = _pending(p)
                 if pend != last_pending:
                     last_pending = pend
-                    yield _sse("pending", {"count": pend})
+                    yield _sse("pending", pend)
                 rev = db.session.scalar(db.select(db.func.max(AuditEvent.id))) or 0
                 if rev != last_rev:
                     last_rev = rev
