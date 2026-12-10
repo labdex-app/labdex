@@ -191,7 +191,8 @@ def test_events_stream(admin):
     events = [blk for blk in text.split("\n\n") if blk.startswith("event:")]
     kinds = [e.split("\n")[0].split(": ")[1] for e in events]
     assert kinds[:4] == ["pending", "revision", "log", "job"] and kinds[-1] == "bye"
-    assert json.loads(events[0].split("data: ")[1]) == {"count": 1}
+    pending = json.loads(events[0].split("data: ")[1])
+    assert pending["count"] == 1 and sum(pending["sites"].values()) == 1
     assert json.loads(events[1].split("data: ")[1])["rev"] > 0
     assert "line one" in events[2]
     assert admin.get("/api/events?job=99999").status_code == 404

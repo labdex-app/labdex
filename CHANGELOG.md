@@ -13,6 +13,16 @@
   post-quantum signature can come later without a protocol break. **Breaking:** a hub or proxy
   that only speaks TLS 1.2 no longer works for agents. See *Develop › Design: post-quantum
   cryptography*.
+- **Fix:** the sidebar follows the site switcher. With a site picked, *Hosts* and *Networks* show
+  that site's numbers instead of every site's, and the *Changes* badge counts that site's plans
+  waiting for review (plus those of integrations without a site). `/api/meta` has
+  `site_counts`, and the `pending` event carries `sites`.
+- **Fix:** *Changes* could show a badge with nothing under *Open*: the page only looked at the 100
+  newest jobs, so scheduled runs pushed older plans out of it. It now asks for plans only, and for
+  every open plan. `/api/jobs` takes `mode=` and several statuses (`status=planned,approved`).
+- **Fix:** a scheduled plugin action ran on every scheduler tick (about every 30 seconds) once it
+  had run twice, because its last run time was never saved. It now runs once per interval again.
+  Instances with scheduled actions may hold many old job rows from it.
 - **OpenTofu stacks** plugin: the stacks of an infrastructure repository as they are. `tofu plan
   -out` is the plan, one line per resource with before and after (sensitive values hidden); the
   apply runs that saved plan after an approval and refuses when the repository moved, the plan
