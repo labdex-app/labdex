@@ -841,6 +841,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#post-quantum-key-exchange" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-quantum key exchange
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#offline" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2208,6 +2219,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../develop/design/post-quantum/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design: post-quantum cryptography
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../develop/contributing/" class="md-nav__link">
         
   
@@ -2416,6 +2455,17 @@
     <span class="md-ellipsis">
       
         Client certificates
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#post-quantum-key-exchange" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-quantum key exchange
       
     </span>
   </a>
@@ -2853,6 +2903,57 @@ certificate's expiry and whether the current link presented it.</p>
 <span class="w">        </span><span class="nt">pem</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">   </span><span class="c1"># sent as X-Forwarded-Tls-Client-Cert</span>
 </code></pre></div>
 <p>With Traefik, set <code>LABDEX_AGENT_CERT_HEADER=X-Forwarded-Tls-Client-Cert</code>.</p>
+<p>New CAs use EC P-384 with SHA-384, and agents ask for P-384 certificates. A CA made by an older
+labdex (P-256) keeps working and keeps signing; it is not replaced on its own.</p>
+<h2 id="post-quantum-key-exchange">Post-quantum key exchange<a class="headerlink" href="#post-quantum-key-exchange" title="Permanent link">&para;</a></h2>
+<p>The link is TLS 1.3 only. Its key exchange is hybrid post-quantum (ML-KEM with X25519 or an
+NIST curve) when both the agent and whoever terminates TLS in front of labdex support it, so
+traffic recorded today can't be decrypted later by a quantum computer. Signatures (certificates,
+signed jobs) are still classical; see the
+<a href="../../develop/design/post-quantum/">design note</a>.</p>
+<p>The Agents page shows, for each link, the TLS version and key exchange the agent saw, and counts
+links that are <em>Not post-quantum</em>. The agent sees what the server in front of labdex offered, so
+this checks your proxy as well.</p>
+<p>On the host, <code>pq</code> in <code>/etc/labdex-agent/agent.conf</code> decides what the agent offers:</p>
+<table>
+<thead>
+<tr>
+<th><code>pq</code></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prefer</code> (default)</td>
+<td>post-quantum hybrid first, classical if the hub or proxy has none</td>
+</tr>
+<tr>
+<td><code>require</code></td>
+<td>only key exchanges with ML-KEM: no link rather than a classical one</td>
+</tr>
+<tr>
+<td><code>cnsa</code></td>
+<td>only pure ML-KEM-1024, as the CNSA 2.0 TLS profile asks. The server must have it switched on (Go and OpenSSL don't offer it by default)</td>
+</tr>
+</tbody>
+</table>
+<p>On labdex, <code>LABDEX_AGENT_PQ=required</code> closes any link whose agent doesn't report post-quantum key
+exchange (close code 4496; the agent tries again later), and makes Ansible's SSH inside the agent
+pipe use only post-quantum key exchange and AES-256-GCM. The default, <code>prefer</code>, only shows it.</p>
+<p>The Python agent (<code>--python</code>) uses the host's Python and OpenSSL. Hybrid post-quantum needs
+OpenSSL 3.5 or newer (Debian 13, Ubuntu 25.04 and later); on older hosts it is classical. It also
+can't report its key exchange before Python 3.15, so with <code>LABDEX_AGENT_PQ=required</code> use the Go
+agent.</p>
+<p>Whoever terminates TLS in front of labdex has to offer it too:</p>
+<ul>
+<li><strong>gunicorn's own TLS</strong> or <strong>nginx</strong>: OpenSSL 3.5 or newer offers <code>X25519MLKEM768</code> by default.
+  With nginx you can name them: <code>ssl_protocols TLSv1.3;</code> and
+  <code>ssl_ecdh_curve X25519MLKEM768:SecP384r1MLKEM1024:X25519;</code> (add <code>MLKEM1024</code> for agents with <code>pq = cnsa</code>).</li>
+<li><strong>Caddy</strong> and <strong>Traefik</strong> use Go's TLS: recent releases offer the hybrids by default. Don't
+  narrow <code>curves</code> (Caddy) or <code>curvePreferences</code> (Traefik) to classical ones. Traefik:
+  <code>minVersion: VersionTLS13</code> and, for <code>pq = cnsa</code>, add <code>MLKEM1024</code> to <code>curvePreferences</code>.</li>
+</ul>
+<p>Check the Agents page after a change: it shows what the agents actually got.</p>
 <h2 id="offline">Offline<a class="headerlink" href="#offline" title="Permanent link">&para;</a></h2>
 <p>When labdex can't be reached, the agent retries with backoff up to a minute. Job results and
 heartbeats wait in <code>/var/lib/labdex-agent/buffer</code> (at most 64 MB and seven days) and go out, oldest
