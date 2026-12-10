@@ -3739,7 +3739,7 @@ them directly. Nothing else runs privileged.</p>
 <tr>
 <td><code>ssh_keys_apply</code></td>
 <td><code>ssh_keys</code></td>
-<td><code>systemd-run … --unit=labdex-agent-ssh-keys /opt/labdex-agent/labdex-agent ssh-keys apply</code> (Go agent; the keys on stdin)</td>
+<td><code>systemd-run … --unit=labdex-agent-ssh-keys /opt/labdex-agent/labdex-agent ssh-keys apply</code> (Go agent; the signed job on stdin)</td>
 </tr>
 </tbody>
 </table>
@@ -3747,7 +3747,7 @@ them directly. Nothing else runs privileged.</p>
 <code>argv[0]</code> on <code>/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</code>, the started program
 on <code>/usr/sbin:/usr/bin:/sbin:/bin</code>. Write jobs go through <code>systemd-run</code> so they run outside the
 agent's own sandbox (<code>ProtectSystem=strict</code> would make <code>/usr</code> read-only for apt too).</p>
-<p>Every command runs with no stdin (except <code>ssh_keys_apply</code>, which reads its JSON there), the environment <code>PATH=/usr/sbin:/usr/bin:/sbin:/bin</code> and
+<p>Every command runs with no stdin (except <code>ssh_keys_apply</code>, which reads the signed job there), the environment <code>PATH=/usr/sbin:/usr/bin:/sbin:/bin</code> and
 <code>LC_ALL=C</code> only, and a timeout. A missing program gives exit code 127, a timeout 124, another start
 failure 126.</p>
 <h3 id="sudoers">sudoers<a class="headerlink" href="#sudoers" title="Permanent link">&para;</a></h3>
@@ -4224,8 +4224,14 @@ public key, or when there are other parameters. A key is <code>&lt;type&gt; &lt;
 <code>ssh-ed25519</code>, <code>ecdsa-sha2-nistp256/384/521</code>, <code>sk-ssh-ed25519@openssh.com</code>,
 <code>sk-ecdsa-sha2-nistp256@openssh.com</code>, or <code>ssh-rsa</code> with 3072 bits or more; never options in front
 (<code>command=</code>, <code>from=</code>, …); the comment up to 100 characters of <code>A-Za-z0-9 @._+:=/()-</code>; at most 200
-keys per user. Then, as root:</p>
+keys per user. Then the agent runs the root side with the job message as it came (<code>t</code>, <code>alg</code>,
+<code>job</code>, <code>sig</code>; the job text byte for byte) on stdin, never with keys of its own. As root:</p>
 <ol>
+<li>The job is checked again, against what <code>labdex-agent pin-hub</code> pinned as root right after
+   enrolment in <code>/etc/labdex-agent/hub.json</code> (<code>agent_id</code>, <code>signing_key</code>; the file and its folder
+   root's and not writable by others): the signature, the agent id, the times and the type
+   (<code>ssh_keys.apply</code>). A job issued before the last one applied, or applied already, is refused
+   (<code>/etc/labdex-agent/ssh-keys.last</code>). The keys come from the job's <code>params</code>.</li>
 <li><code>/etc/ssh/labdex</code> must be a real folder, root's, not writable by group or others (made <code>0755</code> if missing).</li>
 <li>Each managed user's <code>&lt;user&gt;.keys</code> is replaced at once (a new file <code>0644</code> beside it, synced, renamed). Duplicates go.</li>
 <li>A <code>*.keys</code> file of a user no longer in <code>ssh_users</code> is removed: those keys must stop working.</li>
@@ -4257,6 +4263,11 @@ trusted proxies.</p>
 isn't the latest on record, or the certificate runs out within 30 days. The agent answers with
 <code>csr</code>; the hub answers <code>cert</code>; the agent saves it and uses it from the next link. The old
 certificate keeps working until the agent links with the new one.</p>
+<p>Certificates are sticky. Once a link of the agent presented its certificate, the hub refuses
+(close code 4495) every later link of that agent without one, whatever the mode. The hub signs a
+<code>csr</code> only on a link that presented the current or previous certificate, or for an agent with
+none on record yet; otherwise it answers <code>cert</code> with an <code>error</code>, and it doesn't send <code>renew</code> on
+such a link.</p>
 <h2 id="audit">Audit<a class="headerlink" href="#audit" title="Permanent link">&para;</a></h2>
 <p><code>audit.log</code>: one JSON object per line, <code>ts</code> (Unix time, 3 decimals) and <code>event</code>:</p>
 <table>
@@ -4322,6 +4333,11 @@ type <code>agent</code>).</p>
 <td><code>labdex-agent ssh-keys report\|apply</code></td>
 <td>As root only (through <code>ssh_keys_report</code> and <code>ssh_keys_apply</code>): the root side of <a href="#ssh-keys">SSH keys</a></td>
 <td>0, or 1 with the reason</td>
+</tr>
+<tr>
+<td><code>labdex-agent pin-hub</code></td>
+<td>As root only, right after enrolment (<code>install.sh</code> runs it): copies the agent id and the hub's job-signing key into root-owned <code>/etc/labdex-agent/hub.json</code> for the root side</td>
+<td>0, or non-zero with the reason</td>
 </tr>
 <tr>
 <td><code>labdex-agent --version</code></td>

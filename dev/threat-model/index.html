@@ -2236,7 +2236,7 @@ they are, see <a href="../operate/security-review/">Security review (1.0)</a> an
 </tr>
 <tr>
 <td>Who can use it</td>
-<td>An agent with a key labdex issued at enrolment (stored as a hash), and, when <code>LABDEX_AGENT_MTLS=required</code>, a client certificate from labdex's agent CA.</td>
+<td>An agent with a key labdex issued at enrolment (stored as a hash) and a client certificate from labdex's agent CA: always with <code>LABDEX_AGENT_MTLS=required</code> (the default on a new install), and in <code>optional</code> mode once the agent has linked with its certificate (sticky). A new certificate (<code>csr</code>) needs a link that presented the current one.</td>
 </tr>
 <tr>
 <td>What it can do</td>
@@ -2248,7 +2248,7 @@ they are, see <a href="../operate/security-review/">Security review (1.0)</a> an
 </tr>
 <tr>
 <td>Left</td>
-<td>Whoever holds labdex's job-signing key can run any listed job on every agent.</td>
+<td>Whoever holds labdex's job-signing key can run any listed job on every agent. The key is kept in the sealed vault (or a file mounted read-only from outside the data folder with <code>LABDEX_AGENT_SIGNING_KEY_FILE</code>), so a copy of <code>/data</code> or of the database alone isn't enough; only an install without a vault keeps it as a plain file, and the Agents page says so. In <code>optional</code> mode an agent that never presented its certificate (a proxy that doesn't pass it on) links on its key alone; the Agents page warns. Job signatures are still Ed25519 (the <a href="../develop/design/post-quantum/">CNSA 2.0</a> interim) until the protocol has a post-quantum signature.</td>
 </tr>
 </tbody>
 </table>
@@ -2271,7 +2271,7 @@ they are, see <a href="../operate/security-review/">Security review (1.0)</a> an
 </tr>
 <tr>
 <td>What it can do</td>
-<td>Whatever sshd lets the SSH user do. labdex logs in as <code>labdex-ansible</code> with certificates of its own, per run and per host, valid for at most an hour and only from <code>127.0.0.1</code>; with become switched on for the host (at both ends), that is full root.</td>
+<td>Whatever sshd lets the SSH user do. labdex logs in as <code>labdex-ansible</code> with certificates of its own, per run and per host, valid for at most an hour and only from <code>127.0.0.1</code>; with become switched on for the host (at both ends), that is full root. The host's sudo rule for <code>labdex-ansible</code> is the gate for become: labdex's own switch is only an inventory variable (<code>ansible_become: false</code>), which a play's or task's <code>vars</code> can override, so a host without become must have no sudo rule for <code>labdex-ansible</code>.</td>
 </tr>
 <tr>
 <td>Guards</td>
@@ -2306,7 +2306,7 @@ they are, see <a href="../operate/security-review/">Security review (1.0)</a> an
 </tr>
 <tr>
 <td>Guards</td>
-<td>The root side reads <code>ssh_users</code> and <code>allow</code> from root-owned <code>agent.conf</code> itself; strict key checks at both ends; <code>/etc/ssh/labdex</code> must be root's and not writable by others; files replaced at once; files opened without following links; an apply never removes a break-glass key; audit in labdex for every key, grant, break-glass key and apply, and in the agent's log. labdex keeps only public keys; a break-glass private key it makes is shown once and not stored.</td>
+<td>The root side verifies labdex's signature on the job itself, against the job-signing key and agent id that <code>install.sh</code> pinned as root in <code>/etc/labdex-agent/hub.json</code> (<code>labdex-agent pin-hub</code>), and refuses a job older than the last one it applied, so the agent's own user can pass a job on but can't make one up or replay an old one. It reads <code>ssh_users</code> and <code>allow</code> from root-owned <code>agent.conf</code> itself; strict key checks at both ends; <code>/etc/ssh/labdex</code> must be root's and not writable by others; files replaced at once; files opened without following links; an apply never removes a break-glass key; audit in labdex for every key, grant, break-glass key and apply, and in the agent's log. labdex keeps only public keys; a break-glass private key it makes is shown once and not stored.</td>
 </tr>
 <tr>
 <td>Left</td>

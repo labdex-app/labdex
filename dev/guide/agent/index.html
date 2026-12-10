@@ -772,6 +772,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Jobs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-job-signing-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The job-signing key
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2393,6 +2410,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Jobs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-job-signing-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The job-signing key
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2746,7 +2780,7 @@ Debian 12 with systemd 252.</p>
 </tr>
 </tbody>
 </table>
-<p>Every job is signed with labdex's own key (<code>&lt;data&gt;/agent-signing.key</code>). The agent saved the public
+<p>Every job is signed with labdex's own key (see <a href="#the-job-signing-key">the job-signing key</a>). The agent saved the public
 half when it enrolled. It runs a job only when all of these hold:</p>
 <ul>
 <li>the signature is good;</li>
@@ -2757,11 +2791,31 @@ half when it enrolled. It runs a job only when all of these hold:</p>
 <li>for a write, the capability is on in <code>agent.conf</code>.</li>
 </ul>
 <p>A job that fails a check is refused, and the refusal goes back to labdex.</p>
+<h3 id="the-job-signing-key">The job-signing key<a class="headerlink" href="#the-job-signing-key" title="Permanent link">&para;</a></h3>
+<p>The key decides what every agent runs, so labdex keeps it like the Ansible SSH CA: in the
+<a href="../vault/">vault</a>, as <code>labdex/agent-signing-key</code>, and signs jobs only while the vault is unsealed.
+After a restart, jobs wait (and expire after ten minutes) until an administrator unseals it; the
+Agents page says so. Enrolment hands out the public half it remembers from the last unseal, or
+needs the vault unsealed once.</p>
+<ul>
+<li><strong>An older install</strong> kept it as <code>&lt;data&gt;/agent-signing.key</code>. The first time the vault is
+  unsealed, labdex moves that key into the vault and overwrites and removes the file. It is the same
+  key, so the agents keep working.</li>
+<li><strong>No vault yet:</strong> the key stays a plain file in the data folder, and the Agents page warns.</li>
+<li><strong>From a file</strong> instead: <code>LABDEX_AGENT_SIGNING_KEY_FILE</code> names a PEM file (Ed25519, PKCS#8)
+  mounted read-only from outside the data folder, for example a Docker secret.</li>
+</ul>
+<p>Don't delete the vault entry: enrolled agents pinned its public key and refuse jobs signed with
+any other. Without it labdex stops signing and says so, rather than make a new key; restore it from
+a backup, or enrol the agents again.</p>
 <p><strong>Discovery</strong> and <strong>update reports</strong> run on a schedule (every hour and every six hours by
 default, changeable on the Agent tab, <code>0</code> turns them off) and on demand. Discovered ports go to the
 <strong>Discovery</strong> page (source <code>agent</code>) for each of the host's addresses they listen on; ports that
 listen only on loopback stay on the host's Agent tab. Passwords, tokens and keys in command lines
-are masked before they leave the host (<code>--password ***</code>, <code>DB_PASS=***</code>, <code>https://user:***@…</code>).</p>
+are masked before they leave the host (<code>--password ***</code>, <code>DB_PASS=***</code>, <code>https://user:***@…</code>),
+and so are the short password flags of tools that have them (<code>mysql -p***</code>, <code>sshpass -p ***</code>,
+<code>redis-cli -a ***</code>, <code>curl -u user:***</code>, <code>smbclient -U user%***</code>). A secret passed any other way,
+for example as a bare argument, still shows: keep secrets in files or the environment.</p>
 <p><strong>Ansible</strong> runs never carry a playbook or a command. labdex packs the folder that holds the playbook
 from the site's git working copy at its current commit (a <code>.tar.gz</code>, at most 8 MB). It sends the
 agent the bundle's SHA-256, the commit, the playbook path and the variables, all signed. The agent
@@ -2843,12 +2897,12 @@ makes the key and the certificate worthless at once, so there is no revocation l
 </thead>
 <tbody>
 <tr>
-<td><code>optional</code> (default)</td>
-<td>agents get certificates; a certificate that is presented must be right, but a link without one still works</td>
+<td><code>required</code></td>
+<td>no link and no enrolment without a certificate. The default on a new install</td>
 </tr>
 <tr>
-<td><code>required</code></td>
-<td>no link and no enrolment without a certificate. Switch to it once the Agent tab shows <em>used on this link</em> for your agents</td>
+<td><code>optional</code></td>
+<td>agents get certificates; a certificate that is presented must be right, but an agent that never linked with its certificate still links without one. The default where agents were enrolled before this rule came in, so an upgrade locks none of them out</td>
 </tr>
 <tr>
 <td><code>off</code></td>
@@ -2856,8 +2910,16 @@ makes the key and the certificate worthless at once, so there is no revocation l
 </tr>
 </tbody>
 </table>
-<p><code>optional</code> doesn't protect against a stolen key: only <code>required</code> does. The Agent tab shows the
-certificate's expiry and whether the current link presented it.</p>
+<p>A certificate is <strong>sticky</strong>: once an agent has linked with its certificate, labdex refuses any
+later link of that agent without it, in <code>optional</code> mode too, and signs a new certificate only on
+a link that presented the current (or, during a renewal, the previous) one. Someone with a stolen
+key alone can neither link nor get a certificate of their own. If a proxy stops passing
+certificates on, those agents stay away until it does again; <strong>Reroll key</strong> gives a host a fresh
+start.</p>
+<p><code>optional</code> still lets an agent whose certificate never reached labdex link on its key alone. The
+Agents page warns while the mode isn't <code>required</code> and counts the links without a certificate;
+switch to <code>required</code> once every agent shows <em>used</em>. The Agent tab shows the certificate's expiry
+and whether the current link presented it.</p>
 <p>The certificate has to reach labdex from whoever terminates TLS:</p>
 <ul>
 <li><strong>labdex itself</strong>, with gunicorn's own TLS: add <code>--cert-reqs 1 --ca-certs /data/agent-ca.pem</code>

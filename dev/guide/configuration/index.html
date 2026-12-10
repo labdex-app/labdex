@@ -2257,8 +2257,13 @@ categories, the DMZ area) are edited in the UI under Settings → Conventions.</
 </tr>
 <tr>
 <td><code>LABDEX_AGENT_MTLS</code></td>
-<td><code>optional</code></td>
+<td><code>required</code> (<code>optional</code> on an install that had agents before this default came in)</td>
 <td>Client certificates for <a href="../agent/#client-certificates">host agents</a>: <code>off</code>, <code>optional</code> or <code>required</code></td>
+</tr>
+<tr>
+<td><code>LABDEX_AGENT_SIGNING_KEY_FILE</code></td>
+<td>–</td>
+<td>The agents' <a href="../agent/#the-job-signing-key">job-signing key</a> from a PEM file mounted read-only from outside the data folder, instead of the vault</td>
 </tr>
 <tr>
 <td><code>LABDEX_AGENT_PQ</code></td>

@@ -2286,7 +2286,12 @@ a private key, and it doesn't run a certificate authority for your logins (see
 </code></pre></div>
 <p>This adds <code>ssh_keys</code> to <code>allow</code> and <code>ssh_users = admin deploy</code> to <code>/etc/labdex-agent/agent.conf</code>,
 makes <code>/etc/ssh/labdex</code>, writes <code>/etc/ssh/sshd_config.d/05-labdex-keys.conf</code>, checks it with
-<code>sshd -t</code> (and puts the old state back if that fails) and reloads sshd.</p>
+<code>sshd -t</code> (and puts the old state back if that fails) and reloads sshd. Right after enrolment it
+pins labdex's job-signing key and the agent's id in root-owned <code>/etc/labdex-agent/hub.json</code>
+(<code>labdex-agent pin-hub</code>): the root side checks every apply against them.</p>
+<p>A host set up before the root side checked signatures refuses applies ("no pinned hub key") until
+you run the install command again (<strong>Reroll key</strong> on the Agent tab), or <code>sudo labdex-agent
+pin-hub</code> once on a host you trust as it is.</p>
 <p><code>--ssh-keys-only</code> makes sshd read <strong>only</strong> labdex's files, not <code>~/.ssh/authorized_keys</code>: then labdex
 decides who logs in. Set and apply a break-glass key first, and check that you can log in with it.</p>
 <p>Then, in labdex, an administrator switches on <code>ssh_keys</code> on the host's <strong>Agent</strong> tab.</p>
@@ -2346,6 +2351,10 @@ host's row either:</p>
 <ul>
 <li>It writes only <code>/etc/ssh/labdex</code> and only for the users in <code>ssh_users</code>; the root side checks
   <code>agent.conf</code> again, whatever the job says.</li>
+<li>The root side gets labdex's signed job, not a list of keys, and checks the signature, the
+  agent id, the expiry and that it is newer than the last apply itself. The agent's own user (which
+  also reads process lists and container data) can pass a job on, but can't write keys of its own
+  or replay an older apply.</li>
 <li>A host editor can see a host's key state and ask for a report. Keys, grants, break-glass keys
   and applies are for administrators, and each is in the history.</li>
 <li>With <code>--ssh-keys-only</code>, whoever is an administrator in labdex decides who logs in to that host.
