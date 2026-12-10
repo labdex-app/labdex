@@ -49,3 +49,17 @@ The plan is `--check --diff` at the repository's current commit, and the diff is
 Playbook runs always need an approval, and name their hosts or groups (`--limit`) unless you turn
 that off. The apply refuses when the repository moved since the plan. Use one integration per
 environment, each in its site with its own inventory, credentials and approval policy.
+
+### Runs are confined
+
+A playbook, its `ansible.cfg`, an inventory script or a lookup runs code on the labdex machine. So
+`ansible-playbook` starts locked with Landlock (`LABDEX_PLUGIN_SANDBOX`, as for the plugin sandbox):
+it reads the system, Python, the plugin and roles, and writes only the repository, the run's own
+temporary folder and the account's `~/.ansible/tmp`. labdex's `secret.key`, database, backups and
+agent keys are out of reach, and the run's environment holds only the basics, `ANSIBLE_*` and what
+the integration gives it. A playbook that writes local files writes them into the repository.
+Without Landlock in the kernel the job log says so; `LABDEX_PLUGIN_SANDBOX=strict` refuses to run.
+The *Folder* and *Connection* settings are for administrators only. *Connection: local* manages
+the labdex machine itself, so such a run is not confined to its folders (only its environment is
+cleaned) and the job log says so; a host with `ansible_connection: local` in a repository's
+inventory is still confined.

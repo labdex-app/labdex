@@ -23,8 +23,11 @@ def _git(src, *args):
 def repo(tmp_path):
     """An infra repository laid out like the handbook's: ansible.cfg at the top, a directory inventory
     with group_vars, playbooks in a folder of their own."""
-    src, out = tmp_path / "infra", tmp_path / "out"
-    out.mkdir()
+    # the output folder lies in the repository: a playbook may write there, and not outside its own
+    # folders (Landlock, confine.py)
+    src = tmp_path / "infra"
+    out = src / "out"
+    out.mkdir(parents=True)
     (src / "ansible" / "inventory" / "home" / "group_vars").mkdir(parents=True)
     (src / "ansible" / "playbooks").mkdir()
     (src / "ansible.cfg").write_text("[defaults]\ninventory = ansible/inventory/home\nhost_key_checking = False\n")
@@ -117,3 +120,44 @@ def test_labdex_and_repository_inventories_together(admin, repo):
     job = _plan(admin, {"playbook": "ansible/playbooks/base.yml", "targets": "box-02"})
     assert job["status"] == "planned", job["log"]
     assert "-i inventory.yaml -i " in job["log"]
+
+
+def _landlock():
+    from labdex.plugins import landlock
+    return landlock.abi() > 0
+
+
+@pytest.mark.skipif(not _landlock(), reason="this kernel has no Landlock")
+def test_repository_playbook_cant_read_labdex_secrets(app, admin, repo, monkeypatch):
+    """A playbook (or its ansible.cfg, inventory script, lookup) runs code on the labdex machine:
+    it must not read labdex's files or environment (H1)."""
+    import uuid
+    from pathlib import Path
+    src, out = repo
+    canary = Path(app.config["LABDEX_DATA_DIR"]) / "backups" / f"canary-{uuid.uuid4().hex}.txt"
+    canary.parent.mkdir(parents=True, exist_ok=True)
+    canary.write_text("labdex-own-secret\n")
+    monkeypatch.setenv("LABDEX_DB_EXAMPLE", "postgresql://labdex:hunter2@db.example.com/labdex")
+    (src / "ansible" / "playbooks" / "peek.yml").write_text(textwrap.dedent(f"""
+        - hosts: web
+          gather_facts: false
+          tasks:
+            - ansible.builtin.copy:
+                dest: "{out}/env.txt"
+                content: "env=[{{{{ lookup('env', 'LABDEX_DB_EXAMPLE') }}}}]\\n"
+            - ansible.builtin.copy:
+                dest: "{out}/peek.txt"
+                content: "{{{{ lookup('file', '{canary}') }}}}"
+    """))
+    _git(src, "add", "-A")
+    _git(src, "commit", "-qm", "peek")
+    try:
+        make_instance(admin, "ansible", "runner", _settings(src))
+        job = _plan(admin, {"playbook": "ansible/playbooks/peek.yml", "targets": "box-01"})
+        detail = admin.get(f"/api/jobs/{job['id']}").get_json()
+        text = detail["log"] + str(detail.get("plan"))
+        assert "hunter2" not in text and "env=[]" in text      # labdex's environment isn't passed on
+        assert "labdex-own-secret" not in text                 # nor its data folder
+        assert job["status"] != "planned"                      # the file lookup fails the play
+    finally:
+        canary.unlink()

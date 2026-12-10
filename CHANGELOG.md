@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Security: repository code runs confined.** `ansible-playbook` and `tofu` runs (playbooks,
+  `ansible.cfg`, inventory scripts, OpenTofu providers and `external` data sources) start locked
+  with Landlock and a clean environment: they can no longer read `secret.key`, the database,
+  backups, agent keys or labdex's environment. `LABDEX_PLUGIN_SANDBOX=strict` refuses to run
+  without Landlock. Each OpenTofu integration keeps its checkout, plans and plugin cache in
+  `<data>/opentofu/<name>/`: plans waiting for review from before the upgrade are gone, plan
+  again; a git checkout without a *Folder* moves there too. The *tofu command* must be an
+  OpenTofu binary outside the repository and the data folder. A playbook that writes local files
+  must write into its repository. An Ansible integration set to *Connection: local* (it
+  manages the labdex machine itself) only gets the clean environment.
+- **Security: admin-only settings.** *tofu command*, *Folder* and *Connection* of an integration
+  change only for administrators, no longer with the `integration:admin` role.
 - **Security: agent hardening** (audit of 2026-12-10, M1, M3, M7, L1 to L3).
   - **Client certificates are sticky.** Once an agent has linked with its certificate, labdex
     refuses its links without one, in `optional` mode too, and signs a new certificate only on a

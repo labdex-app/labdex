@@ -7,6 +7,8 @@
 /backend/labdex/keys/                 @labdex-app/security
 /backend/labdex/plugins/trust.py      @labdex-app/security
 /backend/labdex/plugins/sandbox*.py   @labdex-app/security
+/backend/labdex/plugins/confine*.py   @labdex-app/security
+/backend/labdex/plugins/landlock.py   @labdex-app/security
 /backend/labdex/auth.py               @labdex-app/security
 /backend/labdex/oidc.py               @labdex-app/security
 /backend/labdex/keyvault.py           @labdex-app/security

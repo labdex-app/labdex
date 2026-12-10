@@ -421,10 +421,12 @@ class Context:
             if tags:
                 cmd += ["--tags", tags]
             # the environment wins over ansible.cfg, so a repository's config can't turn host key checking off
-            env = {**os.environ, "HOME": tmp, "ANSIBLE_NOCOLOR": "1", "ANSIBLE_RETRY_FILES_ENABLED": "0",
-                   "ANSIBLE_HOST_KEY_CHECKING": "True" if s.get("host_key_checking", True) else "False",
-                   "ANSIBLE_LOCAL_TEMP": str(tmpp / "atmp"), "ANSIBLE_FORCE_COLOR": "0",
-                   "ANSIBLE_CONFIG": str(cfg) if cfg else str(tmpp / "none.cfg")}
+            # a clean environment: playbooks, lookups and a repository's plugins never see labdex's own
+            from . import confine
+            env = confine.environment({"HOME": tmp, "ANSIBLE_NOCOLOR": "1", "ANSIBLE_RETRY_FILES_ENABLED": "0",
+                                       "ANSIBLE_HOST_KEY_CHECKING": "True" if s.get("host_key_checking", True) else "False",
+                                       "ANSIBLE_LOCAL_TEMP": str(tmpp / "atmp"), "ANSIBLE_FORCE_COLOR": "0",
+                                       "ANSIBLE_CONFIG": str(cfg) if cfg else str(tmpp / "none.cfg")})
             if roles_path:
                 env["ANSIBLE_ROLES_PATH"] = str(roles_path)
             if collections_path:
@@ -441,8 +443,33 @@ class Context:
             self.log("$ " + " ".join(c if not c.startswith("@") else "@vars.json" for c in cmd[1:]).replace(str(tmpp) + "/", ""))
             secret_keys_all = {f["key"] for f in getattr(self.spec, "settings", []) or [] if f.get("type") == "secret"}
             mask = ansiblevault.masker(seen | {str(s[k]) for k in secret_keys_all if s.get(k)})
+            # playbooks, a repository's ansible.cfg, inventory scripts and lookups run on this machine:
+            # locked out of labdex's data folder except this run's folders (confine.py)
+            plugin_dir = Path(self.plugin_dir).resolve()
+            repo = base if base != plugin_dir else None
+            # hosts with a local connection (a repository's inventory may have some) keep module files in
+            # the user's ~/.ansible/tmp: the shell expands ~ from the account, not from HOME
+            local_tmp = Path(os.path.expanduser("~" + pwd_name())) / ".ansible" / "tmp"
             try:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=base)
+                local_tmp.mkdir(parents=True, exist_ok=True, mode=0o700)
+            except OSError:
+                local_tmp = None
+            try:
+                if s.get("connection") == "local":
+                    # an administrator chose to manage the labdex machine itself (connection is
+                    # admin-only): Ansible must reach its files there, so only the environment is clean
+                    self.log("note: connection 'local' manages this machine, so the run isn't confined to its own folders")
+                    confined = cmd
+                else:
+                    confined = confine.command(
+                        cmd, read=[p for p in (roles_path, collections_path) if p], write=[tmpp, repo, local_tmp],
+                        own=[plugin_dir], log=self.log)
+            except PluginError:
+                if pipes is not None:
+                    pipes.close()
+                raise
+            try:
+                proc = subprocess.Popen(confined, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=base)
                 lines = []
                 for line in proc.stdout:
                     line = mask(line.rstrip())
@@ -459,6 +486,15 @@ class Context:
             unreachable += int(m.group(3))
             failed += int(m.group(4))
         return AnsibleResult(rc, changed, failed, unreachable, out)
+
+
+def pwd_name() -> str:
+    """This process's account name ('' when it has none)."""
+    import pwd
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return ""
 
 
 class CallablePath(type(Path())):
