@@ -455,9 +455,15 @@ class Context:
             except OSError:
                 local_tmp = None
             try:
-                confined = confine.command(
-                    cmd, read=[p for p in (roles_path, collections_path) if p], write=[tmpp, repo, local_tmp], own=[plugin_dir],
-                    log=self.log)
+                if s.get("connection") == "local":
+                    # an administrator chose to manage the labdex machine itself (connection is
+                    # admin-only): Ansible must reach its files there, so only the environment is clean
+                    self.log("note: connection 'local' manages this machine, so the run isn't confined to its own folders")
+                    confined = cmd
+                else:
+                    confined = confine.command(
+                        cmd, read=[p for p in (roles_path, collections_path) if p], write=[tmpp, repo, local_tmp],
+                        own=[plugin_dir], log=self.log)
             except PluginError:
                 if pipes is not None:
                     pipes.close()

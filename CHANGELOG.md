@@ -10,7 +10,8 @@
   `<data>/opentofu/<name>/`: plans waiting for review from before the upgrade are gone, plan
   again; a git checkout without a *Folder* moves there too. The *tofu command* must be an
   OpenTofu binary outside the repository and the data folder. A playbook that writes local files
-  must write into its repository.
+  must write into its repository. An Ansible integration set to *Connection: local* (it
+  manages the labdex machine itself) only gets the clean environment.
 - **Security: admin-only settings.** *tofu command*, *Folder* and *Connection* of an integration
   change only for administrators, no longer with the `integration:admin` role.
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
