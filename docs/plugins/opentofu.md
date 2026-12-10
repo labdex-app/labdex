@@ -27,12 +27,24 @@ credentials and [approval policy](../guide/plans.md#approval-policies).
 | Secret environment | `KEY=value` lines with credentials: `CLOUDFLARE_API_TOKEN=…`, `TF_HTTP_PASSWORD=…`, `TF_ENCRYPTION=…`. Stored encrypted and masked in every log |
 | SOPS age key | For stacks that read SOPS files with the `carlpett/sops` provider |
 | Allow plans that destroy or replace | Off by default: such a plan can be reviewed but not applied |
-| tofu command | `tofu` unless it lives elsewhere |
+| tofu command | `tofu` unless it lives elsewhere. **Administrators only.** Must be named `tofu` (or `tofu-…`) and lie outside the repository and labdex's data folder |
+| Folder | **Administrators only.** Where the git checkout goes (empty: this integration's own folder, `<data>/opentofu/<name>/src`), or the mounted repository |
 
 `PATH`, `HOME`, `TF_CLI_CONFIG_FILE`, `TF_PLUGIN_CACHE_DIR` and `TF_DATA_DIR` can't be set: they
-would change which program or configuration runs. `TF_*`, `AWS_*`, `CLOUDFLARE_*` and `SOPS_*`
-variables of the labdex container itself are not passed on, so a run only sees what its
-integration gives it.
+would change which program or configuration runs. A run starts with an empty environment plus the
+basics (`PATH`, locale, proxy and CA variables) and what its integration gives it: none of
+labdex's own variables (`LABDEX_*`, database password, …) reach it.
+
+### Runs are confined
+
+A stack's providers and `external` data sources are code from the repository that runs on the
+labdex machine. Each `tofu` run starts locked with Landlock (the same switch as the plugin sandbox,
+`LABDEX_PLUGIN_SANDBOX`): it reads the system and its own folders, writes only the repository and
+`<data>/opentofu/<name>/` (plans, plugin cache), and can't open `secret.key`, the database, backups,
+agent keys or other integrations' folders. Without Landlock in the kernel the job log says so;
+`LABDEX_PLUGIN_SANDBOX=strict` then refuses to run. Since this change each integration keeps its
+checkout, plans and plugin cache in its own folder: plans waiting for review from before the
+upgrade are gone, plan again.
 
 State stays where the stack's `backend` block says (GitLab's http backend, S3, …). labdex keeps no
 state, only the plan file between plan and apply.

@@ -376,7 +376,7 @@ def shown(field: dict, values: dict) -> bool:
     return True
 
 
-def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault) -> tuple[dict, list[dict]]:
+def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault, guard_admin: bool = False) -> tuple[dict, list[dict]]:
     """Validate form input against a schema. Empty secret = keep the stored one;
     {"$ref": "vault:path#field"} points a secret at the vault (a bare name: vault:global/<name>#value)."""
     out, errors = {}, []
@@ -457,11 +457,40 @@ def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault) -> tu
         if f.get("required") and val in ("", None, []):
             errors.append({"field": key, "message": "required"})
         out[key] = val
+    if guard_admin:
+        errors += _admin_only_changes(fields, out, stored)
     return out, errors
 
 
+# Settings that decide which program runs on this machine, how Ansible connects, or which folder of
+# this machine a plugin reads. Whoever sets them runs code as labdex (its secrets, its agents), so
+# only administrators change them, whatever the plugin's manifest says. A manifest marks more with
+# `admin: true`.
+ADMIN_ONLY_KEYS = {"connection", "path", "tofu_path"}
+
+
+def admin_only(field: dict) -> bool:
+    return bool(field.get("admin")) or field.get("key") in ADMIN_ONLY_KEYS
+
+
+def _admin_only_changes(fields: list[dict], out: dict, stored: dict) -> list[dict]:
+    from flask import g, has_request_context
+    if not has_request_context() or getattr(g, "principal", None) is None:
+        return []  # labdex itself: the command line, a migration, a template
+    p = g.principal
+    if p.is_admin and not p.read_only:
+        return []
+    errors = []
+    for f in fields:
+        key = f["key"]
+        if admin_only(f) and key in out and out[key] != stored.get(key, f.get("default")):
+            errors.append({"field": key, "message": "only an administrator changes this: it decides what runs on the labdex machine"})
+    return errors
+
+
 def coerce_settings(spec: Spec, incoming: dict, stored: dict, vault) -> tuple[dict, list[dict]]:
-    return coerce_fields(spec.settings, incoming, stored, vault)
+    """An integration's settings. Admin-only ones (admin_only()) change only for administrators."""
+    return coerce_fields(spec.settings, incoming, stored, vault, guard_admin=True)
 
 
 def public_fields(fields: list[dict], stored: dict) -> tuple[dict, list[str], dict]:

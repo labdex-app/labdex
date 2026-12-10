@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 from labdex.ansiblevault import masker
+from labdex.plugins import confine
 from labdex.plugins.base import Change, Plugin as Base, PluginError
 
 ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -84,10 +85,16 @@ def changes_from_plan(stack: str, plan: dict) -> list[dict]:
 class Plugin(Base):
     # ---------------------------------------------------------------- source
     @property
+    def home(self) -> Path:
+        """This integration's own folder in labdex's data folder: checkout, plans, provider cache.
+        One per integration, so two environments never share a checkout or a plan file."""
+        return Path(self.ctx.data_dir) / "opentofu" / re.sub(r"[^A-Za-z0-9_.-]+", "_", self.ctx.name)
+
+    @property
     def source_dir(self) -> Path:
         s = self.settings
         if (s.get("source") or "git") == "git":
-            return Path(s.get("path") or (Path(self.ctx.data_dir) / "src"))
+            return Path(s.get("path") or (self.home / "src"))
         if not s.get("path"):
             raise PluginError("set the repository folder")
         return Path(s["path"])
@@ -147,9 +154,18 @@ class Plugin(Base):
 
     # ------------------------------------------------------------------ tofu
     def _tofu(self) -> str:
-        exe = shutil.which(self.settings.get("tofu_path") or "tofu")
+        want = (self.settings.get("tofu_path") or "tofu").strip()
+        exe = shutil.which(want)
         if exe is None:
             raise PluginError("tofu isn't installed in this labdex instance (build the image with TOFU=1)")
+        exe = str(Path(exe).resolve())
+        # the setting names where tofu is, never another program: a binary called tofu (or
+        # tofu-<version>), not inside the repository or labdex's data folder, which a run can change
+        name = Path(exe).name
+        data = Path(self.ctx.data_dir).resolve()
+        if not (name == "tofu" or name.startswith("tofu-")) or Path(exe).is_relative_to(data) or any(
+                Path(exe).is_relative_to(Path(p).resolve()) for p in (self.settings.get("path"),) if p):
+            raise PluginError(f"tofu command: {want} isn't an OpenTofu binary outside the repository and labdex's data folder")
         return exe
 
     def _stacks(self, src: Path, only: str = "") -> list[str]:
@@ -170,7 +186,7 @@ class Plugin(Base):
         return stacks
 
     def _plan_file(self, stack: str) -> Path:
-        d = Path(self.ctx.data_dir) / "plans"
+        d = self.home / "plans"
         d.mkdir(parents=True, exist_ok=True)
         return d / (re.sub(r"[^A-Za-z0-9_.-]+", "_", stack) + ".tfplan")
 
@@ -178,9 +194,10 @@ class Plugin(Base):
         s = self.settings
         plain = parse_env(s.get("environment") or "", "Environment")
         secret = parse_env(s.get("secret_environment") or "", "Secret environment")
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("TF_", "AWS_", "CLOUDFLARE_", "SOPS_"))}
+        # a clean start: nothing of labdex's own environment but the basics (confine.ENV_KEEP)
+        env = {k: v for k, v in confine.environment().items() if not k.startswith("ANSIBLE_")}
         env.update({"HOME": str(tmp), "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", "NO_COLOR": "1",
-                    "TF_PLUGIN_CACHE_DIR": str(Path(self.ctx.data_dir) / "plugin-cache")})
+                    "TF_PLUGIN_CACHE_DIR": str(self.home / "plugin-cache")})
         Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
         env.update(plain)
         env.update(secret)
@@ -196,7 +213,12 @@ class Plugin(Base):
 
     def _run(self, args: list[str], cwd: Path, env: dict, mask, ok=(0,), quiet=False) -> subprocess.CompletedProcess:
         self.log(f"$ tofu {' '.join(args)}  ({cwd.name})")
-        p = subprocess.run([self._tofu(), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=3600)
+        # providers, external data sources and the stack's code run here: confined to the
+        # repository, this integration's folder and the run's temporary folder (confine.py)
+        src = self._require_source()
+        self.home.mkdir(parents=True, exist_ok=True)
+        cmd = confine.command([self._tofu(), *args], write=[src, self.home, env["HOME"]], log=self.log)
+        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=3600)
         if not quiet or p.returncode not in ok:
             for line in (p.stdout + p.stderr).splitlines():
                 self.log(mask(line))

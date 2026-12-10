@@ -7,6 +7,16 @@ a webhook).
 TODO: the web UI and REST API, sign-in, plugins and webhooks are not written up here yet. Until
 they are, see [Security review (1.0)](operate/security-review.md) and [Security](operate/security.md).
 
+## Repository code run by labdex (Ansible, OpenTofu)
+
+| | |
+| --- | --- |
+| Way in | A playbook, `ansible.cfg`, inventory script, lookup, OpenTofu provider or `external` data source from a repository an integration points at. It runs on the labdex machine during a plan, before anyone approves. |
+| Who can use it | Anyone who can push to that repository (or the branch labdex pulls), and anyone who can change where an integration points. The program and folder (`tofu_path`, `path`) and `connection` change only for administrators, not with `integration:admin`. |
+| What it can do | Run as labdex's user, with network access, and change what the repository's own folders hold. |
+| Guards | Each run starts through `confine_exec.py`, locked with Landlock: read the system, Python and its own folders, write only its own folders; `secret.key`, the database, backups, agent keys, `git/`, `plugins/` and other integrations' folders are out of reach and can't be named by a setting. A clean environment (no `LABDEX_*`). labdex's own process is not dumpable, so `/proc/<pid>/environ` and its memory stay closed. `tofu` must be an OpenTofu binary outside the repository. |
+| Left | The run can use the integration's own credentials (deploy key, provider tokens, SOPS key, SSH key) and reach the network. Without Landlock in the kernel only the clean environment holds, unless `LABDEX_PLUGIN_SANDBOX=strict`. Protect the branch labdex pulls like production. |
+
 ## Host agent link
 
 | | |

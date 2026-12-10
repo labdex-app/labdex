@@ -20,8 +20,14 @@ FAKE = textwrap.dedent("""\
     log = pathlib.Path(os.environ["FAKE_TOFU_LOG"])
     args = sys.argv[1:]
     with log.open("a") as f:
+        probe = os.environ.get("FAKE_PROBE", "")
+        try:
+            seen = bool(probe) and bool(open(probe).read())
+        except OSError:
+            seen = False
         f.write(json.dumps({"args": args, "cwd": os.getcwd(), "token": os.environ.get("CLOUDFLARE_API_TOKEN", ""),
-                            "sops": bool(os.environ.get("SOPS_AGE_KEY_FILE"))}) + "\\n")
+                            "sops": bool(os.environ.get("SOPS_AGE_KEY_FILE")), "probe": seen,
+                            "labdex_env": sorted(k for k in os.environ if k.startswith("LABDEX_"))}) + "\\n")
     state = pathlib.Path(os.getcwd()) / "applied.json"
     if args[0] == "version":
         print("OpenTofu v1.13.11")
@@ -58,19 +64,23 @@ def infra(tmp_path, monkeypatch):
     tofu = bin_ / "tofu"
     tofu.write_text(FAKE)
     tofu.chmod(tofu.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("FAKE_TOFU_LOG", str(tmp_path / "calls.jsonl"))
+    # labdex's own environment never reaches tofu (it gets the log path from its Environment setting)
+    monkeypatch.setenv("LABDEX_DB_EXAMPLE", "postgresql://labdex:example-password@db/labdex")
     src = tmp_path / "infra"
     for st in ("tofu/stacks/dns/prod", "tofu/stacks/contabo/prod"):
         (src / st).mkdir(parents=True)
         (src / st / "main.tf").write_text("# example\n")
         (src / st / "show.json").write_text(json.dumps(SHOW))
     (src / "tofu/stacks/dns/prod/.terraform.lock.hcl").write_text("# pinned\n")
-    return src, tofu, tmp_path / "calls.jsonl"
+    return src, tofu, src / ".calls.jsonl"
 
 
-def _settings(src, tofu, **kw):
+def _settings(src, tofu, probe="", **kw):
+    # the log lies in the repository: with Landlock, the only folders tofu may write are the
+    # repository's, this integration's and the run's own
+    env = f"TF_HTTP_USERNAME=labdex\nFAKE_TOFU_LOG={src / '.calls.jsonl'}" + (f"\nFAKE_PROBE={probe}" if probe else "")
     return {"source": "folder", "path": str(src), "tofu_path": str(tofu), "stacks": ["tofu/stacks/dns/prod", "tofu/stacks/contabo/prod"],
-            "environment": "TF_HTTP_USERNAME=labdex", "secret_environment": f"CLOUDFLARE_API_TOKEN={SECRET}",
+            "environment": env, "secret_environment": f"CLOUDFLARE_API_TOKEN={SECRET}",
             "sops_age_key": "AGE-SECRET-KEY-1EXAMPLE", **kw}
 
 
@@ -154,3 +164,57 @@ def test_environment_lines_are_checked():
     for bad in ("nokey", "1A=x", "PATH=/tmp", "TF_CLI_CONFIG_FILE=/x"):
         with pytest.raises(PluginError):
             mod.parse_env(bad, "x")
+
+
+def _landlock():
+    from labdex.plugins import landlock
+    return landlock.abi() > 0
+
+
+@pytest.mark.skipif(not _landlock(), reason="this kernel has no Landlock")
+def test_tofu_runs_locked_out_of_labdex_data_and_environment(app, admin, infra):
+    """A provider or external data source runs code: it must not read labdex's secrets (H1)."""
+    import uuid
+    from pathlib import Path
+    src, tofu, log = infra
+    canary = Path(app.config["LABDEX_DATA_DIR"]) / "backups" / f"canary-{uuid.uuid4().hex}.txt"
+    canary.parent.mkdir(parents=True, exist_ok=True)
+    canary.write_text("labdex's own file\n")
+    try:
+        make_instance(admin, "opentofu", "iac", _settings(src, tofu, probe=str(canary)))
+        job = _plan(admin)
+        assert job["status"] == "planned", job["log"]
+    finally:
+        canary.unlink()
+    calls = [c for c in _calls(log) if c["args"][0] != "version"]
+    assert calls and not any(c["probe"] for c in calls)
+    assert all(c["labdex_env"] == [] for c in calls)
+    assert all(c["token"] == SECRET for c in calls)  # its own credentials still arrive
+
+
+def test_tofu_command_must_be_tofu(admin, infra, tmp_path):
+    src, tofu, _ = infra
+    other = tmp_path / "bin" / "sh-like"
+    other.write_text("#!/bin/sh\nexit 0\n")
+    other.chmod(0o755)
+    make_instance(admin, "opentofu", "iac", _settings(src, tofu, tofu_path=str(other)))
+    r = admin.post("/api/integrations/iac/actions/test").get_json()
+    assert r["status"] == "failed" and "isn't an OpenTofu binary" in r["log"]
+    inrepo = src / "bin" / "tofu"
+    inrepo.parent.mkdir()
+    inrepo.write_text(tofu.read_text())
+    inrepo.chmod(0o755)
+    admin.put("/api/integrations/iac", json={"settings": _settings(src, tofu, tofu_path=str(inrepo))})
+    r = admin.post("/api/integrations/iac/actions/test").get_json()
+    assert r["status"] == "failed" and "isn't an OpenTofu binary" in r["log"]
+
+
+def test_each_integration_has_its_own_folder(admin, infra):
+    from flask import current_app
+    from pathlib import Path
+    src, tofu, log = infra
+    make_instance(admin, "opentofu", "iac", _settings(src, tofu))
+    assert _plan(admin)["status"] == "planned"
+    outs = [a.split("=", 1)[1] for c in _calls(log) for a in c["args"] if a.startswith("-out=")]
+    home = Path(current_app.config["LABDEX_DATA_DIR"]) / "opentofu" / "iac" / "plans"
+    assert outs and all(Path(o).parent == home for o in outs)

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Security: repository code runs confined.** `ansible-playbook` and `tofu` runs (playbooks,
+  `ansible.cfg`, inventory scripts, OpenTofu providers and `external` data sources) start locked
+  with Landlock and a clean environment: they can no longer read `secret.key`, the database,
+  backups, agent keys or labdex's environment. `LABDEX_PLUGIN_SANDBOX=strict` refuses to run
+  without Landlock. Each OpenTofu integration keeps its checkout, plans and plugin cache in
+  `<data>/opentofu/<name>/`: plans waiting for review from before the upgrade are gone, plan
+  again; a git checkout without a *Folder* moves there too. The *tofu command* must be an
+  OpenTofu binary outside the repository and the data folder. A playbook that writes local files
+  must write into its repository.
+- **Security: admin-only settings.** *tofu command*, *Folder* and *Connection* of an integration
+  change only for administrators, no longer with the `integration:admin` role.
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
   `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
   `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure
