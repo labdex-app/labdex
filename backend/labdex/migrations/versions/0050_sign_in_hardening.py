@@ -2,15 +2,15 @@
 change for the bootstrap administrator, API tokens that may reveal secrets only when asked for,
 and the key pair backups are encrypted to.
 
-Revision ID: 0049_sign_in_hardening
-Revises: 0048_agent_link_tls
+Revision ID: 0050_sign_in_hardening
+Revises: 0049_agent_cert_pinned
 Create Date: 2026-12-10
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0049_sign_in_hardening"
-down_revision = "0048_agent_link_tls"
+revision = "0050_sign_in_hardening"
+down_revision = "0049_agent_cert_pinned"
 branch_labels = None
 depends_on = None
 

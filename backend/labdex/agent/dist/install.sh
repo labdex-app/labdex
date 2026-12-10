@@ -250,6 +250,11 @@ if [ "$SSHKEYS" = 1 ]; then
 fi
 
 printf '%s\n' "$TOKEN" | runuser -u "$RUNAS" -- $AGENT --config /etc/labdex-agent/agent.conf enrol --token -
+# the Go agent's root side (ssh-keys apply) checks the hub's signature itself, against the key
+# pinned here as root, right after enrolment, where the agent's own user can't change it
+if [ "$GO" = 1 ]; then
+  $AGENT --config /etc/labdex-agent/agent.conf pin-hub
+fi
 
 fetch "$URL/api/agents/download/labdex-agent.service" "$UNIT"
 chmod 0644 "$UNIT"

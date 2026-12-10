@@ -47,14 +47,20 @@ func TestSSHKeysApply(t *testing.T) {
 	if len(r.calls) != 0 {
 		t.Fatalf("asked for root before the checks passed: %v", r.calls)
 	}
-	res, err := sshKeysApply(map[string]any{"users": map[string]any{"admin": []any{testKey}},
-		"break_glass": map[string]any{"user": "admin", "key": testKey}}, c)
+	good := map[string]any{"users": map[string]any{"admin": []any{testKey}},
+		"break_glass": map[string]any{"user": "admin", "key": testKey}}
+	if _, err := sshKeysApply(good, c); err == nil || len(r.calls) != 0 {
+		t.Fatalf("no signed job, yet it asked for root: %v %v", err, r.calls)
+	}
+	// the root side gets the hub's signed job as it came, to verify it itself
+	c.Signed = []byte(`{"t":"job","alg":"ed25519","job":"{\"v\":1}","sig":"c2ln"}`)
+	res, err := sshKeysApply(good, c)
 	if err != nil || res["ok"] != true {
 		t.Fatalf("%v %v", err, res)
 	}
 	var sent map[string]any
 	_ = json.Unmarshal(r.input, &sent)
-	if sent["users"].(map[string]any)["admin"].([]any)[0] != testKey || sent["break_glass"] == nil {
+	if sent["job"] != `{"v":1}` || sent["sig"] != "c2ln" {
 		t.Errorf("stdin %s", r.input)
 	}
 	if got := protocol.CapabilitiesFor("ssh_keys.apply", nil); len(got) != 1 || got[0] != "ssh_keys" {

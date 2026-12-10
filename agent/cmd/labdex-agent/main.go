@@ -6,6 +6,7 @@
 //	labdex-agent sudoers [--user U]  # the sudo rules for this host's capabilities
 //	labdex-agent show facts|discovery|patches|metrics   # run a read-only collector here, nothing sent
 //	labdex-agent ssh-keys report|apply   # as root, through the agent's sudo rules (ssh_keys jobs)
+//	labdex-agent pin-hub             # as root, after enrol: pin the hub's key for the root side
 //
 // The contract with the hub is docs/develop/agent-protocol.md.
 package main
@@ -31,7 +32,7 @@ import (
 	"github.com/labdex-app/labdex/agent/internal/sshkeys"
 )
 
-const usage = `usage: labdex-agent [--config FILE] [--version] {enrol,run,health,sudoers,show,ssh-keys} ...
+const usage = `usage: labdex-agent [--config FILE] [--version] {enrol,run,health,sudoers,show,ssh-keys,pin-hub} ...
 
 The labdex agent: one outgoing link to the hub, signed jobs only.
 
@@ -41,7 +42,9 @@ The labdex agent: one outgoing link to the hub, signed jobs only.
   sudoers [--user USER]           print the sudo rules for this host's capabilities
   show facts|discovery|patches|metrics   run a read-only job here and print it (nothing is sent)
   ssh-keys report                 as root: print which keys may log in as which user
-  ssh-keys apply                  as root: write labdex's keys from stdin (needs ssh_keys in allow)
+  ssh-keys apply                  as root: write the keys of the hub's signed job on stdin (needs ssh_keys in allow)
+  pin-hub                         as root, after enrol: pin the hub's job-signing key and the agent id
+                                  in /etc/labdex-agent/hub.json, where the agent's user can't change them
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
@@ -135,6 +138,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case "ssh-keys":
 		return sshKeys(sub.Args(), cfg, stdin, stdout, stderr)
+	case "pin-hub":
+		return pinHub(cfg, stdout, stderr)
 	case "run":
 		creds := agent.LoadCredentials(cfg.StateDir)
 		if creds == nil {
@@ -180,9 +185,14 @@ func sshKeys(args []string, cfg *agent.Config, stdin io.Reader, stdout, stderr i
 			fmt.Fprintln(stderr, "labdex-agent ssh-keys apply: agent.conf doesn't allow ssh_keys")
 			return 1
 		}
-		d, err := sshkeys.ReadDesired(stdin)
+		// stdin is the hub's signed job, checked here against the key root pinned: the agent's
+		// own user can pass it on, but can't make one up
+		d, env, err := h.VerifyApply(stdin, time.Now())
 		if err == nil {
 			out, err = h.Apply(d, cfg.SSHUsers)
+		}
+		if err == nil {
+			err = h.Applied(env)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "labdex-agent ssh-keys apply:", err)
@@ -190,5 +200,26 @@ func sshKeys(args []string, cfg *agent.Config, stdin io.Reader, stdout, stderr i
 		}
 	}
 	_ = json.NewEncoder(stdout).Encode(out)
+	return 0
+}
+
+// pinHub copies the hub's job-signing key and the agent id from the enrolment into a root-owned
+// file, for the root side of ssh-keys apply. install.sh runs it right after enrol, as root; run it
+// by hand only while you trust the agent's state folder (it's the agent user's to write).
+func pinHub(cfg *agent.Config, stdout, stderr io.Writer) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(stderr, "labdex-agent pin-hub: run it as root")
+		return 1
+	}
+	creds := agent.LoadCredentials(cfg.StateDir)
+	if creds == nil {
+		fmt.Fprintf(stderr, "labdex-agent pin-hub: not enrolled (no %s/credentials.json)\n", cfg.StateDir)
+		return 2
+	}
+	if err := sshkeys.System().WritePin(sshkeys.Pin{AgentID: creds.AgentID, SigningKey: creds.SigningKey}); err != nil {
+		fmt.Fprintln(stderr, "labdex-agent pin-hub:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "pinned agent %s and the hub's job-signing key in %s\n", creds.AgentID, sshkeys.PinFile)
 	return 0
 }
