@@ -26,6 +26,12 @@
   - An enrolment token can't be used twice by two requests at the same moment.
   - Docs: for Ansible through the agent, the host's sudo rule is the gate for become.
 
+- **Prompt label and colour.** The label in the shell prompt is a setting now (Settings ›
+  General › *Prompt label*, default `{name} · {zone}` as before), with tokens for the host's
+  site, zone, area, fun name and cluster (`kube.cluster.<name>` feature) and `{a|b}` for the
+  first that is set, e.g. `{site}/{cluster|zone}`. A host can set its own label and colour.
+  The Ansible inventory adds `labdex_prompt_label`; `labdex_prompt_colour` follows the host's
+  colour. **Fix:** a zone whose colour is nearest to cyan no longer breaks the inventory.
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
   `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
   `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure

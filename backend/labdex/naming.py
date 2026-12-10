@@ -20,6 +20,9 @@ DEFAULT_SETTINGS = {
     "hostname_patterns": "{category}-{type}-{role}-{nn}",
     "octet_matches_vlan": "true",
     "dmz_area": "DMZ",
+    # The label in the shell prompt: {name} {fun} {site} {site_name} {zone} {area} {cluster};
+    # {a|b} takes the first that isn't empty
+    "prompt_label": "{name} · {zone}",
     "instance_name": "labdex",
     "marketplace_urls": "",
     "live_status_minutes": "1440",

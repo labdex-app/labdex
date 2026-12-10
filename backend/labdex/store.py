@@ -280,6 +280,7 @@ def host_to_dict(h: Host, derived=False) -> dict:
         "dns_zone": h.dns_zone or "",
         "kind": h.kind or "device", "status": h.status, "function": h.function,
         "hardware": h.hardware, "vendor": h.vendor or "", "model": h.model or "", "icon": h.icon or "", "colour": h.colour or "", "runs_on": h.runs_on.name if h.runs_on else "", "notes": h.notes,
+        "prompt_label": h.prompt_label or "", "prompt_colour": h.prompt_colour or "",
         "rack": h.rack.name if h.rack else "", "rack_unit": h.rack_unit, "rack_height": h.rack_height or 1, "rack_face": h.rack_face or "front",
         "fun_no_dns": list(h.fun_no_dns or []),
         "tags": list(h.tags or []),
@@ -325,6 +326,7 @@ def host_to_dict(h: Host, derived=False) -> dict:
                     for r in dns.records() if r.host == h.name]
         d["guests"] = [g.name for g in db.session.scalars(db.select(Host).where(Host.runs_on_id == h.id).order_by(Host.name))]
         d["motd"] = hostfiles.motd(h)
+        d["prompt"] = {"label": hostfiles.prompt_label(h), "colour": hostfiles.prompt_colour(h)}
         d["seen"] = seen_addresses(h)
         from . import macs
         d["switch_ports"] = macs.location_of(h)  # {interface: the switch port its MAC was seen on}
@@ -455,6 +457,12 @@ def save_host(data: dict, existing: Host | None = None) -> Host:
     colour = _s(data, "colour").lower()
     if colour and not re.match(r"^#[0-9a-f]{6}$", colour):
         e.add("colour", "#rrggbb, or empty for the zone's colour")
+    prompt_label = _s(data, "prompt_label")
+    if len(prompt_label) > 120 or any(c in prompt_label for c in "\n\r\x1b$`"):
+        e.add("prompt_label", "one line, at most 120 characters, without $ or `")
+    prompt_colour = _s(data, "prompt_colour").lower()
+    if prompt_colour and prompt_colour not in naming.COLOURS and not re.match(r"^#[0-9a-f]{6}$", prompt_colour):
+        e.add("prompt_colour", f"one of {', '.join(naming.COLOURS)}, #rrggbb, or empty for the zone's colour")
     status = _s(data, "status") or "active"
     if status not in naming.STATUSES:
         e.add("status", f"one of {', '.join(naming.STATUSES)}")
@@ -794,6 +802,10 @@ def save_host(data: dict, existing: Host | None = None) -> Host:
         h.icon = _s(data, "icon")[:32]
     if "colour" in data:
         h.colour = colour
+    if "prompt_label" in data:
+        h.prompt_label = prompt_label
+    if "prompt_colour" in data:
+        h.prompt_colour = prompt_colour
     ensure_tags(tags)
     h.runs_on = runs_on
     if rack is not None:

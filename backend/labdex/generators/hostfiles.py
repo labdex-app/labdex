@@ -11,7 +11,7 @@ from .. import naming
 from ..models import Host, db
 from .aliases import host_aliases
 
-ANSI = {"magenta": "35", "green": "32", "yellow": "33", "blue": "34", "red": "31", "white": "37"}
+ANSI = {"magenta": "35", "green": "32", "yellow": "33", "blue": "34", "cyan": "36", "red": "31", "white": "37"}
 
 
 def _hosts(include_offline=False):
@@ -47,11 +47,51 @@ def motd(host: Host) -> str:
     return "\n".join(lines) + "\n\n"
 
 
+PROMPT_TOKEN = re.compile(r"\{([a-z_|]+)\}")
+CLUSTER_FEATURE = "kube.cluster."
+
+
+def prompt_tokens(host: Host) -> dict[str, str]:
+    """What a prompt label can show. {cluster}: the host's kube.cluster.<name> feature."""
+    from ..models import Site
+    z = naming.parse_zone(host.zone)
+    cluster = next((f[len(CLUSTER_FEATURE):].split(".")[0] for f in host.features or [] if f.startswith(CLUSTER_FEATURE)), "")
+    s = db.session.get(Site, host.site) if host.site else None
+    return {"name": host.name, "fun": host.fun or "", "site": host.site or "", "site_name": (s.name if s is not None and s.name else host.site) or "",
+            "zone": host.zone or "", "area": z.area if z else "", "cluster": cluster}
+
+
+def render_label(template: str, tokens: dict[str, str]) -> str:
+    """{zone} → the value; {cluster|zone} → the first that isn't empty; unknown tokens stay as typed."""
+    def one(m: re.Match) -> str:
+        names = m.group(1).split("|")
+        if not all(n in tokens for n in names):
+            return m.group(0)
+        return next((tokens[n] for n in names if tokens[n]), "")
+    return PROMPT_TOKEN.sub(one, template).strip()
+
+
+def prompt_label(host: Host) -> str:
+    """The label in the prompt: the host's own, else the prompt_label setting, e.g. 'home/servers'."""
+    return render_label(host.prompt_label or naming.get_setting("prompt_label") or "{name} · {zone}", prompt_tokens(host))
+
+
+def prompt_colour(host: Host) -> str:
+    """An ANSI colour name: the host's own (a name, or the nearest to its #rrggbb), else the zone's."""
+    c = (host.prompt_colour or "").lower()
+    if c in ANSI:
+        return c
+    if c.startswith("#"):
+        return naming.nearest_ansi(c)
+    return naming.zone_colour(host.zone)
+
+
 def prompt(host: Host) -> str:
-    """bash PS1 with the zone colour, e.g. mike@arcanine [net-fw-edge-01 · DC_HT] ~ $"""
-    code = ANSI[naming.zone_colour(host.zone)]
+    """bash PS1 in the prompt colour, e.g. mike@arcanine [net-fw-edge-01 · DC_HT] ~ $"""
+    code = ANSI.get(prompt_colour(host), ANSI["white"])
     who = host.fun or host.name
-    return rf"\[\e[1;{code}m\]\u@{who}\[\e[0m\] [{host.name} · {host.zone}] \w \$ "
+    label = prompt_label(host).replace("\\", "\\\\")  # a typed backslash stays text, not a bash escape
+    return rf"\[\e[1;{code}m\]\u@{who}\[\e[0m\] [{label}] \w \$ "
 
 
 # ---------------------------------------------------------------- Ansible
@@ -88,7 +128,8 @@ def ansible_inventory() -> dict:
                 }.items() if v not in ("", None, False)}
                 for i in h.interfaces
             ],
-            "labdex_prompt_colour": naming.zone_colour(h.zone),
+            "labdex_prompt_colour": prompt_colour(h),
+            "labdex_prompt_label": prompt_label(h),
             "labdex_ps1": prompt(h),
             "labdex_motd": motd(h),
         }

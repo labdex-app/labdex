@@ -321,6 +321,11 @@ def admin_settings():
         data["hostname_patterns"] = "\n".join(naming.hostname_patterns(str(data["hostname_patterns"] or "")))
         if msg := naming.check_hostname_patterns(data["hostname_patterns"]):
             raise store.ValidationError([{"field": "hostname_patterns", "message": msg}])
+    if "prompt_label" in data:
+        pl = str(data["prompt_label"] or "").strip()
+        if len(pl) > 120 or any(c in pl for c in "\n\r\x1b$`"):
+            raise store.ValidationError([{"field": "prompt_label", "message": "one line, at most 120 characters, without $ or `"}])
+        data["prompt_label"] = pl
     if "alias_ids" in data and data["alias_ids"] not in ("uid", "readable"):
         raise store.ValidationError([{"field": "alias_ids", "message": "uid or readable"}])
     before = naming.settings_dict()
