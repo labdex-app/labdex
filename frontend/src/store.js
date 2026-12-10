@@ -8,6 +8,7 @@ export const state = reactive({
   nav: null, // /api/nav: tree, modules, what to show
   lint: null, // { error, warning, info }
   pending: 0, // plans waiting for review
+  pendingSites: {}, // the same per site ('' for integrations without one), for the site switcher
   toast: null, // { text, kind, sub?, to? }
   live: false, // the event stream is open: the status bar's "live"
   bar: null, // /api/statusbar: git sync per site, agents, vault
@@ -60,10 +61,21 @@ export async function refreshLint() {
 
 export async function refreshPending() {
   try {
-    state.pending = can('integration', 'view') ? (await api.get('/api/jobs?status=planned&limit=200')).length : 0
+    const jobs = can('integration', 'view') ? await api.get('/api/jobs?status=planned&limit=200') : []
+    const sites = {}
+    for (const j of jobs) sites[j.site || ''] = (sites[j.site || ''] || 0) + 1
+    state.pending = jobs.length
+    state.pendingSites = sites
   } catch {
     state.pending = 0
+    state.pendingSites = {}
   }
+}
+
+// plans waiting in the site picked in the switcher; plans of integrations without a site count everywhere
+export function pendingHere() {
+  if (!state.site) return state.pending
+  return (state.pendingSites[state.site] || 0) + (state.pendingSites[''] || 0)
 }
 
 export async function loadNav() {
@@ -80,7 +92,8 @@ function openStream() {
   es = new EventSource(watched ? `/api/events?job=${watched.id}` : '/api/events')
   es.onopen = () => { state.live = true }
   es.addEventListener('pending', (e) => {
-    const n = JSON.parse(e.data).count
+    const { count: n, sites = {} } = JSON.parse(e.data)
+    state.pendingSites = sites
     if (n !== state.pending) { state.pending = n; loadNav() }
   })
   es.addEventListener('revision', (e) => {

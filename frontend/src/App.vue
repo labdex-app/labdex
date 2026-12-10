@@ -11,7 +11,7 @@ import { setTextSize, setTheme, textSize, theme } from './theme'
 import ConfirmHost from './components/ConfirmHost.vue'
 import Login from './views/Login.vue'
 import { SECTIONS, entryFor } from './nav'
-import { isPinned, loadAuth, loadMeta, loadNav, loadSidebar, refreshBar, refreshLint, refreshPending, setSite, stamp, startEvents, state, stopEvents, togglePin } from './store'
+import { isPinned, loadAuth, loadMeta, loadNav, loadSidebar, pendingHere, refreshBar, refreshLint, refreshPending, setSite, stamp, startEvents, state, stopEvents, togglePin } from './store'
 
 const KEEP = ['Hosts', 'Networks', 'Services', 'Patches', 'Agents', 'Aliases', 'Lint', 'Dns', 'Discovery', 'History'] // pages kept alive between visits
 
@@ -29,7 +29,13 @@ watch(() => route.fullPath, () => { drawer.value = false; menu.value = false })
 
 const shows = (what) => !what || Boolean(state.nav?.show[what])
 const inboxCount = computed(() => (state.lint?.error || 0) + (state.lint?.warning || 0))
-const badge = (i) => (i.badge === 'inbox' ? inboxCount.value : i.badge === 'pending' ? state.pending : 0)
+const badge = (i) => (i.badge === 'inbox' ? inboxCount.value : i.badge === 'pending' ? pendingHere() : 0)
+// the sidebar's numbers follow the site switcher, like the pages they link to
+const navCount = (key) => {
+  const m = state.meta
+  if (!m) return null
+  return state.site ? (m.site_counts?.[state.site]?.[key] ?? 0) : m.counts?.[key] ?? null
+}
 // your sidebar: pages you hid are left out (still in Ctrl K), and your order wins inside each group
 const rank = (to) => { const n = state.sidebar.order.indexOf(to); return n < 0 ? 1000 : n }
 const groups = computed(() => SECTIONS.map((g) => ({
@@ -232,7 +238,7 @@ onMounted(() => { start(); window.addEventListener('keydown', sideKey) })
                           :class="{ on: active(n) }" :aria-current="active(n) ? 'page' : undefined" :title="n.label">
                 <component :is="n.icon" class="ic" :size="17" />
                 <span class="lb">{{ n.label }}</span>
-                <span v-if="n.count && state.meta?.counts[n.count] != null" class="count">{{ state.meta.counts[n.count] }}</span>
+                <span v-if="n.count && navCount(n.count) != null" class="count">{{ navCount(n.count) }}</span>
                 <span v-if="badge(n)" class="pill" :class="{ info: n.badge === 'pending', warn: n.badge === 'inbox' && !state.lint?.error }"
                       :title="n.badge === 'pending' ? `${badge(n)} plan(s) waiting for review` : `${badge(n)} check(s) to look at`">{{ badge(n) }}</span>
               </RouterLink>

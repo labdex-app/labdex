@@ -11,10 +11,20 @@ import { ago, state, toast } from '../store'
 
 const route = useRoute()
 const router = useRouter()
-const { data, refresh } = useQuery('/api/jobs?limit=100', { staleMs: 5000, onError: (e) => toast(e.message, 'error') })
+const OPEN = ['queued', 'running', 'planned', 'approved', 'applying']
+// Plans only, so scheduled runs can't push them out of the list; and every open plan, however old,
+// so the sidebar badge and the Open filter always count the same plans.
+const opts = { staleMs: 5000, onError: (e) => toast(e.message, 'error') }
+const recent = useQuery('/api/jobs?mode=plan&limit=100', opts)
+const open = useQuery(`/api/jobs?mode=plan&status=${OPEN.join(',')}&limit=200`, opts)
+const data = computed(() => {
+  if (!recent.data.value || !open.data.value) return null
+  const byId = new Map([...open.data.value, ...recent.data.value].map((j) => [j.id, j]))
+  return [...byId.values()].sort((a, b) => b.id - a.id)
+})
+function refresh() { recent.refresh(); open.refresh() }
 watch(() => state.pending, () => refresh())
 
-const OPEN = ['queued', 'running', 'planned', 'approved', 'applying']
 const FILTERS = [
   { key: 'open', label: 'Open', test: (j) => OPEN.includes(j.status) },
   { key: 'applied', label: 'Applied', test: (j) => ['applied', 'succeeded'].includes(j.status) },
