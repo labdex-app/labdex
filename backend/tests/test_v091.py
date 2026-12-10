@@ -17,6 +17,7 @@ def plan_rows(admin, job):
     return {c["data"]["key"]: c for c in admin.get(f"/api/jobs/{job['id']}").get_json()["plan"]}
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_rules_from_policy(admin, opn):
     admin.post("/api/aliases", json={"name": "SG_WEB", "type": "port", "members": ["80", "443"]})
     admin.put("/api/zone-policy", json={"src": "CA_ST", "dst": "DC_TC", "ports": ["SG_WEB"], "description": "household to servers"})

@@ -1,4 +1,5 @@
 """v0.5.3: DNS zones per network and host, SRV opt-in, Technitium with several zones, MACs from discovery."""
+import pytest
 from labdex import discovery
 from labdex.generators import dns
 from labdex.models import Host, db
@@ -88,6 +89,7 @@ def test_migration_keeps_srv_for_existing_services(app):
 
 
 # ---------------------------------------------------------------- Technitium
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_technitium_several_zones(admin):
     t = FakeTechnitium(D, zones=[D, "home.lab"])
     try:
@@ -112,6 +114,7 @@ def test_technitium_several_zones(admin):
         t.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_technitium_without_zone_listing(admin):
     t = FakeTechnitium(D, can_list=False)
     try:

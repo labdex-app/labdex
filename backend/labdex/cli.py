@@ -32,6 +32,11 @@ from .models import ApiToken, Integration, Job, User, db, utcnow
 CLI = ("cli", "system")
 
 
+def _backup_prompt(blob: bytes) -> str:
+    from . import backup as bk
+    return "Vault passphrase (as it was when the backup was made)" if bk.encryption(blob) == "vault" else "Passphrase"
+
+
 def register(app: Flask) -> None:
     register_backup(app)
     register_plugin_tools(app)
@@ -277,8 +282,9 @@ def register(app: Flask) -> None:
     @click.option("--admin", is_flag=True)
     @click.password_option()
     def user_create(username, admin, password):
-        if len(password) < security.MIN_PASSWORD:
-            raise SystemExit(f"password needs at least {security.MIN_PASSWORD} characters")
+        problem = security.password_problem(password, username)
+        if problem:
+            raise SystemExit(f"password refused: {problem}")
         if db.session.scalar(db.select(User).where(User.username == username.lower())):
             raise SystemExit("user exists")
         db.session.add(User(username=username.lower(), display_name=username, is_admin=admin,
@@ -294,12 +300,29 @@ def register(app: Flask) -> None:
         user = db.session.scalar(db.select(User).where(User.username == username.lower()))
         if user is None:
             raise SystemExit("no such user")
-        if len(password) < security.MIN_PASSWORD:
-            raise SystemExit(f"password needs at least {security.MIN_PASSWORD} characters")
+        problem = security.password_problem(password, username)
+        if problem:
+            raise SystemExit(f"password refused: {problem}")
         user.password_hash = security.hash_password(password)
+        from . import auth
+        auth.end_sessions(user)
         audit.record("update", "user", user.username, summary="password set on the command line", actor=CLI)
         db.session.commit()
         click.echo("Password updated; existing sessions are signed out.")
+
+    @user_group.command("reset-mfa")
+    @click.argument("username")
+    def user_reset_mfa(username):
+        """Turn off a user's two-factor sign-in (a lost phone, no recovery codes left)."""
+        user = db.session.scalar(db.select(User).where(User.username == username.lower()))
+        if user is None:
+            raise SystemExit("no such user")
+        user.mfa = None
+        from . import auth
+        auth.end_sessions(user)
+        audit.record("update", "user", user.username, summary="two-factor sign-in reset on the command line", actor=CLI)
+        db.session.commit()
+        click.echo("Two-factor sign-in is off for this user; administrators set it up again at their next sign-in.")
 
     @app.cli.group("token")
     def token_group():
@@ -537,12 +560,18 @@ def register_backup(app: Flask) -> None:
 
     @backup_group.command("create")
     @click.option("-o", "--output", type=click.Path(dir_okay=False), required=True)
-    @click.option("--passphrase", envvar="LABDEX_BACKUP_PASSPHRASE", default="", help="Or set LABDEX_BACKUP_PASSPHRASE.")
-    def backup_create(output, passphrase):
-        name, data, _ = bk.create(app.config["LABDEX_VERSION"], passphrase)
+    @click.option("--passphrase", envvar="LABDEX_BACKUP_PASSPHRASE", default="",
+                  help="Or set LABDEX_BACKUP_PASSPHRASE. Without one the backup is encrypted to the vault.")
+    @click.option("--unencrypted", is_flag=True, help="Without a passphrase or a vault: write it unencrypted.")
+    def backup_create(output, passphrase, unencrypted):
+        try:
+            name, data, manifest = bk.create(app.config["LABDEX_VERSION"], passphrase, unencrypted=unencrypted)
+        except bk.BackupError as exc:
+            raise SystemExit(str(exc)) from exc
         with open(output, "wb") as f:
             f.write(data)
-        click.echo(f"Wrote {output} ({len(data)} bytes{', encrypted' if passphrase else ', NOT encrypted'}).")
+        how = {"passphrase": ", encrypted with the passphrase", "vault": ", encrypted: the vault passphrase opens it"}
+        click.echo(f"Wrote {output} ({len(data)} bytes{how.get(manifest['encryption'], ', NOT encrypted')}).")
 
     @backup_group.command("check")
     @click.argument("path", type=click.Path(exists=True, dir_okay=False))
@@ -550,7 +579,8 @@ def register_backup(app: Flask) -> None:
     def backup_check(path, passphrase):
         import json
         try:
-            files = bk.open_archive(open(path, "rb").read(), passphrase or (click.prompt("Passphrase", hide_input=True) if bk.is_encrypted(open(path, "rb").read(16)) else ""))
+            blob = open(path, "rb").read()
+            files = bk.open_archive(blob, passphrase or (click.prompt(_backup_prompt(blob), hide_input=True) if bk.is_encrypted(blob) else ""))
         except bk.BackupError as exc:
             raise SystemExit(f"Not OK: {exc}") from exc
         m = json.loads(files["manifest.json"])
@@ -566,7 +596,7 @@ def register_backup(app: Flask) -> None:
         from pathlib import Path
         blob = open(path, "rb").read()
         if bk.is_encrypted(blob) and not passphrase:
-            passphrase = click.prompt("Passphrase", hide_input=True)
+            passphrase = click.prompt(_backup_prompt(blob), hide_input=True)
         try:
             files = bk.open_archive(blob, passphrase)
         except bk.BackupError as exc:

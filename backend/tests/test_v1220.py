@@ -12,6 +12,7 @@ def opn():
     o.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_policy_lists_the_firewalls(admin, make_user, opn):
     assert admin.get("/api/zone-policy").get_json()["firewalls"] == []
     make_instance(admin, "opnsense", "fw", {"url": opn.url, "api_key": opn.KEY, "api_secret": opn.SECRET})

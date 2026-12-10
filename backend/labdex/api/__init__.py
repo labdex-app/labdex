@@ -10,8 +10,11 @@ from ..plugins.base import PluginError
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
-PUBLIC = {"api.auth_status", "api.auth_login", "api.auth_setup", "api.auth_oidc_login", "api.auth_oidc_callback", "api.git_hook"}
-HOOKS = {"api.git_hook"}  # called by GitLab or GitHub: signed with a secret, no session and no CSRF header
+PUBLIC = {"api.auth_status", "api.auth_login", "api.auth_login_mfa", "api.auth_setup", "api.auth_oidc_login", "api.auth_oidc_callback", "api.git_hook"}
+HOOKS = {"api.git_hook"}
+# all a session may do while it owes a password change or a second factor (auth.pending)
+PENDING_OK = {"api.auth_status", "api.auth_me", "api.auth_logout", "api.auth_password", "api.auth_mfa_setup", "api.auth_mfa_enable"}
+PENDING_MESSAGES = {"password_change": "change the initial password first", "mfa_setup": "set up two-factor sign-in first"}  # called by GitLab or GitHub: signed with a secret, no session and no CSRF header
 
 
 @bp.before_request
@@ -24,6 +27,9 @@ def _authenticate():
         return None
     if not auth.csrf_ok():
         return err(403, "missing X-Requested-With header")
+    pending = getattr(p, "pending", "")
+    if pending and request.endpoint not in PENDING_OK:
+        return jsonify({"error": PENDING_MESSAGES[pending], "pending": pending}), 403
     if request.method == "GET" and request.args.get("site"):
         # ?site=public on a read: DNS records, aliases, the Ansible inventory … of that site only
         from .. import sites

@@ -12,6 +12,8 @@ from labdex.plugins.base import PluginError
 
 from .test_plugins import make_instance
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 SECRET = "cf-token-example-123456"
 
 FAKE = textwrap.dedent("""\

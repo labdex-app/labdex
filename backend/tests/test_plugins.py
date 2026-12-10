@@ -8,7 +8,7 @@ import pytest
 
 from labdex.models import Integration, db
 
-from .conftest import client
+from .conftest import client, setup_admin
 from .fakes import FakeOPNsense, FakeTechnitium
 
 SAMPLE_XML = """<?xml version="1.0"?><nmaprun><host><status state="up"/><address addr="10.10.100.53" addrtype="ipv4"/>
@@ -92,10 +92,10 @@ def drop_in_app(tmp_path, manifest, code):
                       "LABDEX_PLUGIN_DIR": str(plugdir), "LABDEX_JOBS_SYNC": True, "LABDEX_SCHEDULER": False})
     ctx = app.app_context()
     ctx.push()
-    from .conftest import EXAMPLE, ADMIN
+    from .conftest import EXAMPLE
     inventory.import_yaml(EXAMPLE.read_text())
     c = client(app)
-    c.post("/api/auth/setup", json=ADMIN)
+    setup_admin(c)
     return app, c, ctx
 
 
@@ -112,7 +112,7 @@ def test_drop_in_plugin_settings_jobs_plan_apply(tmp_path):
         d = r.get_json()
         assert d["settings"]["password"] == "" and d["secrets_set"] == ["password"]
         stored = db.session.scalar(db.select(Integration).where(Integration.name == "demo1")).settings
-        assert "hunter2" not in str(stored) and "$enc" in str(stored["password"])
+        assert "hunter2" not in str(stored) and stored["password"] == {"$ref": "vault:labdex/integrations/demo1/password#value"}
         # saving again with an empty secret keeps it
         c.put("/api/integrations/demo1", json={"settings": {"greeting": "hello", "password": ""}})
 
@@ -214,6 +214,7 @@ def opn():
     f.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_opnsense_sync(admin, opn):
     opn.add("HG_ZONE_CA_ST_ADMIN", "1.2.3.4", "hand-made")  # same name, not ours
     opn.add("H_OLD_THING", "10.0.0.1", "old [labdex]")     # ours, no longer wanted
@@ -242,6 +243,7 @@ def test_opnsense_sync(admin, opn):
     assert {c["name"] for c in detail["plan"]} == {"H4_ZONE_DC_TC_SRV_VM_DNS_01", "H6_ZONE_DC_TC_SRV_VM_DNS_01", "H_ZONE_DC_TC_SRV_VM_DNS_01"}
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_opnsense_bad_credentials_and_arp(admin, opn):
     make_instance(admin, "opnsense", "fw", {"url": opn.url, "api_key": "k", "api_secret": "wrong", "verify_tls": False})
     job = run(admin, "fw", "test")
@@ -253,6 +255,7 @@ def test_opnsense_bad_credentials_and_arp(admin, opn):
 
 
 # --------------------------------------------------------------- Technitium
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_technitium_sync(admin):
     t = FakeTechnitium("lab.example.net")
     try:

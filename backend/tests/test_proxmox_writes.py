@@ -38,6 +38,7 @@ def job(admin, jid):
     return admin.get(f"/api/jobs/{jid}").get_json()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_off_by_default(admin, pve):
     instance(admin, pve)
     d = job(admin, run(admin, "pve", "apply_guests")["id"])
@@ -47,6 +48,7 @@ def test_off_by_default(admin, pve):
     assert not pve.calls
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_power_follows_the_inventory_after_an_approval(admin, pve):
     instance(admin, pve, allow_power=True)
     d = job(admin, run(admin, "pve", "apply_guests")["id"])
@@ -66,6 +68,7 @@ def test_power_follows_the_inventory_after_an_approval(admin, pve):
     assert not any("snapshot" in p for p in writes)                         # snapshots are off
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_cores_memory_with_a_snapshot_first(admin, pve):
     instance(admin, pve, allow_resize=True, allow_snapshots=True)
     assert admin.put("/api/hosts/srv-vm-same-01/modules/pve", json={"settings": {"vmid": 103, "cores": 4, "memory": 4096}}).status_code == 200
@@ -84,6 +87,7 @@ def test_cores_memory_with_a_snapshot_first(admin, pve):
     assert (m2, p2) == ("PUT", "nodes/pve-a/qemu/103/config") and f2 == {"cores": "4", "memory": "4096"}
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_a_switch_turned_off_after_planning_wins(admin, pve):
     instance(admin, pve, allow_power=True)
     d = job(admin, run(admin, "pve", "apply_guests")["id"])
@@ -93,6 +97,7 @@ def test_a_switch_turned_off_after_planning_wins(admin, pve):
     assert not pve.calls and "is off now" in job(admin, d["id"])["log"]
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_snapshot_on_request(admin, pve):
     instance(admin, pve, allow_snapshots=True)
     r = admin.post("/api/integrations/pve/actions/snapshot", json={"params": {"host": "srv-ct-cache-01", "name": "before-upgrade"}})

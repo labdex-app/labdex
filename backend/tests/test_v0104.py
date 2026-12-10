@@ -1,8 +1,10 @@
 """0.10.4: the DNS overview; nmap progress in the job log."""
+import pytest
 from .fakes import FakeTechnitium
 from .test_plugins import make_instance
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_dns_overview(admin, make_user):
     d = admin.get("/api/dns").get_json()
     assert d["servers"] == [] and any(r["name"] == "srv-vm-dns-01.srv.lab.example.net" and r["type"] == "A" for r in d["generated"])

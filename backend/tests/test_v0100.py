@@ -1,4 +1,5 @@
 """0.10.0: bug fixes from the first real use."""
+import pytest
 from labdex import discovery, features
 from labdex.models import DiscoveredHost, db
 
@@ -40,6 +41,7 @@ def test_next_free_skips_discovered(admin, app):
     assert admin.get("/api/networks/srv/next").get_json()["ip"] != first
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_forwarder_zones_and_wildcards(admin):
     t = FakeTechnitium("lab.example.net", zones=["lab.example.net", "srv.lab.example.net"])
     t.zone_types["srv.lab.example.net"] = "Forwarder"

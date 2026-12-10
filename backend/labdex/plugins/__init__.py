@@ -376,10 +376,18 @@ def shown(field: dict, values: dict) -> bool:
     return True
 
 
-def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault) -> tuple[dict, list[dict]]:
+def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault, owner: str | None = None) -> tuple[dict, list[dict]]:
     """Validate form input against a schema. Empty secret = keep the stored one;
-    {"$ref": "vault:path#field"} points a secret at the vault (a bare name: vault:global/<name>#value)."""
+    {"$ref": "vault:path#field"} points a secret at the vault (a bare name: vault:global/<name>#value).
+
+    A secret typed in goes into the vault under labdex/<owner>/<key> and the setting keeps a
+    reference (the vault must be set up and unsealed). Without an owner (a one-off job's
+    parameters, never stored as settings) it is encrypted with the app key instead.
+
+    References that stay while other settings change (a URL, an address) are checked again:
+    that sends the secret somewhere new (secretstore.check_moved)."""
     out, errors = {}, []
+    typed: dict[str, str] = {}
     for f in fields:
         key, typ = f["key"], f.get("type", "string")
         raw = incoming.get(key, None)
@@ -399,7 +407,7 @@ def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault) -> tu
                     continue
                 out[key] = {"$ref": ref}
                 continue
-            if raw in (None, ""):
+            if raw in (None, "") or (isinstance(raw, dict) and raw == stored.get(key)):
                 if key in stored:
                     out[key] = stored[key]
                 elif f.get("required"):
@@ -409,7 +417,10 @@ def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault) -> tu
                 if f.get("required"):
                     errors.append({"field": key, "message": "required"})
                 continue
-            out[key] = vault.encrypt(str(raw))
+            if owner is None:
+                out[key] = vault.encrypt(str(raw))
+            else:
+                typed[key] = str(raw)
             continue
         if raw is None:
             raw = stored.get(key, f.get("default"))
@@ -457,11 +468,43 @@ def coerce_fields(fields: list[dict], incoming: dict, stored: dict, vault) -> tu
         if f.get("required") and val in ("", None, []):
             errors.append({"field": key, "message": "required"})
         out[key] = val
+    if owner is not None:
+        errors += _store_typed(typed, out, stored, owner)
+        errors += _check_moved(fields, out, stored, retyped=set(typed))
     return out, errors
 
 
-def coerce_settings(spec: Spec, incoming: dict, stored: dict, vault) -> tuple[dict, list[dict]]:
-    return coerce_fields(spec.settings, incoming, stored, vault)
+def _store_typed(typed: dict, out: dict, stored: dict, owner: str) -> list[dict]:
+    from flask import g, has_request_context
+    from .. import secretstore as secrets
+    p = g.get("principal") if has_request_context() else None
+    actor = getattr(p, "label", "") or "labdex"
+    errors = []
+    for key, value in typed.items():
+        try:
+            out[key] = {"$ref": secrets.store_typed(owner, key, value, stored.get(key), actor)}
+        except secrets.RefError as exc:
+            errors.append({"field": key, "message": str(exc), "blocking": True})
+    return errors
+
+
+def _check_moved(fields: list[dict], out: dict, stored: dict, retyped: set) -> list[dict]:
+    from .. import secretstore as secrets
+    kept = secrets.refs_in_settings(stored) & secrets.refs_in_settings(out)
+    if not kept:
+        return []
+    changed = [f["key"] for f in fields if f.get("type") != "secret" and f["key"] in out and out[f["key"]] != stored.get(f["key"], out[f["key"]])]
+    errors = []
+    for f in fields:
+        if f.get("type") == "secret" and f["key"] not in retyped and isinstance(out.get(f["key"]), dict):
+            ref = out[f["key"]].get("$ref")
+            if ref in kept:
+                errors += [{**e, "blocking": True} for e in secrets.check_moved([ref], [ref], changed, f["key"])]
+    return errors
+
+
+def coerce_settings(spec: Spec, incoming: dict, stored: dict, vault, owner: str | None = None) -> tuple[dict, list[dict]]:
+    return coerce_fields(spec.settings, incoming, stored, vault, owner)
 
 
 def public_fields(fields: list[dict], stored: dict) -> tuple[dict, list[str], dict]:
@@ -498,7 +541,12 @@ def resolve_secret(stored, vault) -> str:
         if val is None:
             raise PluginError(f"secret {secrets.label(stored['$ref'])} isn't in the vault any more")
         return val
-    return vault.decrypt(stored)
+    from ..security import Tampered
+    try:
+        return vault.decrypt(stored)
+    except Tampered as exc:
+        from .base import PluginError
+        raise PluginError(str(exc)) from None
 
 
 def resolved_fields(fields: list[dict], stored: dict, vault) -> dict:

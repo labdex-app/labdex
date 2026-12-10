@@ -1,4 +1,5 @@
 """1.20: cables that switches see (LLDP/CDP, UniFi), suggested against the inventory."""
+import pytest
 from labdex import cabling
 from labdex.models import db
 
@@ -85,6 +86,7 @@ def test_rights_and_ports_by_their_own_names(admin, make_user):
     assert "ge-0/0/7" in labels and "GE-0/0/7" not in labels
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unifi_reads_ports(admin):
     fake = FakeUniFiOS()
     core = fake.devices["default"][0]
@@ -170,6 +172,7 @@ def test_snmp_parses_lldp_and_cdp():
     ]
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_snmp_plugin_suggests_cables(admin):
     from .fakes import FakeSnmpAgent
     give_mac(admin, "srv-pm-pve-01", "00:1a:2b:00:00:11")

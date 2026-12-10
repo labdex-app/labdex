@@ -1,4 +1,5 @@
 """v0.5.8: IPv6 discovery: NDP, DHCPv6 leases, nmap on known IPv6 addresses."""
+import pytest
 import subprocess
 
 from labdex import discovery
@@ -8,6 +9,7 @@ from .fakes import FakeOPNsense
 from .test_plugins import SAMPLE_XML, make_instance, run
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_ndp_and_dhcpv6_leases(admin):
     fw = FakeOPNsense()
     try:

@@ -167,6 +167,9 @@ class Principal:
         self._grants = None
         self.token_id: int | None = None  # the API token it came with
         self.session_pwv: str = ""  # the session's password version
+        self.session_id: int | None = None  # the server-side session (UserSession) it came with
+        self.pending: str = ""  # what the session owes first: password_change, mfa_setup (auth.pending)
+        self.token_secrets: bool = True  # an API token that may reveal secrets (ApiToken.secrets)
 
     @property
     def is_admin(self) -> bool:
@@ -192,6 +195,8 @@ class Principal:
             return False
         if self.read_only and action != "view":
             return False
+        if not self.token_secrets and object_type == "secret" and action == "apply":
+            return False  # a token reveals secrets only when it was made for that
         if self.is_admin:
             return True
         self._load()
@@ -209,6 +214,8 @@ class Principal:
     def can_any(self, object_type: str, action: str) -> bool:
         """Whether the caller has this permission anywhere (for showing buttons)."""
         if self.user is None or not self.user.active or (self.read_only and action != "view"):
+            return False
+        if not self.token_secrets and object_type == "secret" and action == "apply":
             return False
         if self.is_admin:
             return True

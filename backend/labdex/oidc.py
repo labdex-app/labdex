@@ -89,17 +89,23 @@ def _signer():
     return URLSafeTimedSerializer(current_app.secret_key, salt="labdex-oidc")
 
 
-def start(next_path: str = "/") -> tuple[str, str]:
-    """(where to send the browser, the value of the flow cookie)."""
+def start(next_path: str = "/", reauth_session: int | None = None) -> tuple[str, str]:
+    """(where to send the browser, the value of the flow cookie). With reauth_session the provider
+    is asked for a fresh sign-in (prompt=login, max_age=0) that confirms who the user of that
+    labdex session is, before a vault reveal; no new session is made."""
     c = config()
     d = discovery()
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     nxt = next_path if next_path.startswith("/") and not next_path.startswith("//") else "/"
-    cookie = _signer().dumps({"state": state, "nonce": nonce, "verifier": verifier, "next": nxt})
+    flow = {"state": state, "nonce": nonce, "verifier": verifier, "next": nxt}
     q = {"response_type": "code", "client_id": c["client_id"], "redirect_uri": redirect_uri(), "scope": c["scopes"] or "openid profile email",
          "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256"}
+    if reauth_session:
+        flow |= {"reauth": int(reauth_session), "at": int(time.time())}
+        q |= {"prompt": "login", "max_age": "0"}
+    cookie = _signer().dumps(flow)
     return f"{d['authorization_endpoint']}?{urlencode(q)}", cookie
 
 
@@ -149,7 +155,16 @@ def finish(args: dict, cookie: str) -> tuple[dict, str]:
                 claims = {**ui, **claims}
         except (requests.RequestException, ValueError):
             pass
+    if flow.get("reauth"):
+        # the provider must say when the user signed in, and that must be this sign-in
+        if int(claims.get("auth_time") or 0) < int(flow["at"]) - 30:
+            raise OidcError("the provider didn't ask you to sign in again; try again or confirm another way")
+        claims = {**claims, "_reauth": flow["reauth"]}
     return claims, flow["next"]
+
+
+def subject(claims: dict) -> str:
+    return f"{claims.get('iss', '').rstrip('/')}|{claims.get('sub', '')}"
 
 
 def user_for(claims: dict) -> User:

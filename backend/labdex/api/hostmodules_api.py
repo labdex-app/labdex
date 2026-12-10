@@ -82,7 +82,8 @@ def set_host_module(name, integration):
         db.session.add(hm)
     vault = current_app.extensions["labdex"]["vault"]
     if "settings" in data:
-        stored, errors = coerce_fields(spec.host_settings, data["settings"] or {}, hm.settings or {}, vault)
+        stored, errors = coerce_fields(spec.host_settings, data["settings"] or {}, hm.settings or {}, vault,
+                                       f"integrations/{integ.name}/hosts/{h.name}")
         if errors:
             db.session.rollback()
             return err(422, "validation failed", errors)

@@ -30,7 +30,8 @@ def test_put_dry_run_shows_the_diff_and_saves_nothing(admin):
     assert "function: Changed by form" in d["after"] and "function: Changed by form" not in d["before"]
     assert d["site"] == "home"
     assert admin.get("/api/hosts/srv-pm-pve-01").get_json()["function"] == full["function"]
-    assert not [e for e in admin.get("/api/history?type=host&name=srv-pm-pve-01").get_json() if e["action"] == "update"]
+    assert not [e for e in admin.get("/api/history?type=host&name=srv-pm-pve-01").get_json()
+                if e["action"] == "update" and e["object_type"] == "host"]
 
 
 def test_put_dry_run_checks_like_put(admin):

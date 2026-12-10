@@ -28,6 +28,7 @@ def test_matcher(loaded):
     assert m("10.99.99.99") is None and m("") is None
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_victoriametrics_status(admin, prom):
     prom.up = {("10.10.100.53:9100", "node"): 1, ("srv-vm-dns-01:9153", "coredns"): 0,
                ("10.10.100.20:9100", "node"): 0, ("192.0.2.1:9100", "node"): 1}
@@ -55,6 +56,7 @@ def test_victoriametrics_status(admin, prom):
     assert {i["label"] for i in t["data"]["items"]} == {"srv-vm-dns-01", mon}
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_down_and_up_notify(admin, prom):
     admin.post("/api/notification-channels", json={"name": "hook", "kind": "webhook", "settings": {"url": "http://127.0.0.1:9/x"},
                                                    "events": ["host.*"]})

@@ -8,7 +8,7 @@ categories, the DMZ area) are edited in the UI under Settings → Conventions.
 | `LABDEX_DATA` | `./data` (`/data` in the image) | Database, `secret.key`, `plugins/`, backups |
 | `LABDEX_DB` | `sqlite:///$LABDEX_DATA/labdex.db` | or `postgresql://user:pw@host/db` |
 | `LABDEX_SECRET_KEY` | generated into `$LABDEX_DATA/secret.key` | Signs sessions, encrypts secrets. Keep a copy apart from backups |
-| `LABDEX_ADMIN_USER`, `LABDEX_ADMIN_PASSWORD` | | Create this administrator on an empty database |
+| `LABDEX_ADMIN_USER`, `LABDEX_ADMIN_PASSWORD` | | Create this administrator on an empty database. Example passwords are refused; it is changed at the first sign-in |
 | `LABDEX_PLUGIN_DIR` | `$LABDEX_DATA/plugins` | Installed plugins |
 | `LABDEX_PLUGIN_SANDBOX` | `on` | Community and unsigned plugins run isolated (see [Installing plugins](../plugins/installing.md#isolation)). `strict`: only where the kernel has Landlock; `off`: inside labdex like official plugins |
 | `LABDEX_SSO_HEADER` | | e.g. `Remote-User`, trusted only from `LABDEX_TRUSTED_PROXIES` |
@@ -19,8 +19,9 @@ categories, the DMZ area) are edited in the UI under Settings → Conventions.
 | `LABDEX_AGENT_PQ` | `prefer` | Post-quantum key exchange on [agent links](agent.md#post-quantum-key-exchange): `prefer` (show it) or `required` (close classical links; SSH through the agent post-quantum only) |
 | `LABDEX_AGENT_CERT_HEADER` | | e.g. `X-Client-Cert`: the header a reverse proxy passes an agent's client certificate in, trusted only from `LABDEX_TRUSTED_PROXIES` |
 | `LABDEX_OIDC_ISSUER` | | Sign in with OpenID Connect, see below |
-| `LABDEX_COOKIE_SECURE` | `false` | `true` behind HTTPS |
-| `LABDEX_SESSION_HOURS` | `12` | Session lifetime |
+| `LABDEX_COOKIE_SECURE` | automatic | Unset: cookies are Secure whenever the request came over HTTPS (directly, `X-Forwarded-Proto` from a trusted proxy, or an `https://` public URL). `true`/`false` force it |
+| `LABDEX_SESSION_HOURS` | `12` | Session lifetime (sessions are kept on the server: signing out ends them) |
+| `LABDEX_MFA` | `admins` | Two-factor sign-in (TOTP) for password accounts: `admins`, `everyone` or `off` (not recommended). Single sign-on leaves it to the provider |
 | `LABDEX_SCHEDULER` | `true` | Run scheduled actions and templates |
 | `LABDEX_WORKER` | `inline` | `external`: only queue jobs for `labdex worker` |
 | `LABDEX_DEMO` | `false` | [Demo mode](demo.md). Wipes the database: never on a real instance |

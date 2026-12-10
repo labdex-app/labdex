@@ -17,6 +17,7 @@ def router():
 
 
 @pytest.mark.parametrize("source", ["opnsense_frr", "cisco_restconf"])
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_routes_and_neighbours(admin, router, source):
     make_instance(admin, "routing", "rt", {"source": source, "url": router.url, "username": "k", "password": "s"})
     assert run(admin, "rt", "test")["result"]["message"] == "5 routes, 2 BGP neighbour(s)"

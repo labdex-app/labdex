@@ -1,6 +1,9 @@
 """Who is calling: session cookie, API token, or a trusted SSO header.
 
-- Session: username/password login; cookie is HttpOnly, SameSite=Strict.
+- Session: username/password login (plus a TOTP code where two-factor sign-in is on) or OpenID
+  Connect. The cookie is HttpOnly, SameSite=Strict, Secure over HTTPS, and holds only a random
+  session id; the session itself is a row on the server (UserSession), so signing out, signing
+  out everywhere and changing the password end it for real.
 - Token: `Authorization: Bearer ldx_…`; stored hashed, optionally read-only or expiring.
 - SSO: a forward-auth proxy (e.g. Authentik via Traefik) sets LABDEX_SSO_HEADER;
   it's only trusted when the request comes straight from LABDEX_TRUSTED_PROXIES.
@@ -11,15 +14,19 @@ CORS preflight that labdex never allows.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
+import secrets
 import time
 from collections import defaultdict
 from datetime import timedelta
 
 from flask import current_app, g, request, session
+from flask.sessions import SecureCookieSessionInterface
 
 from . import security
-from .models import ApiToken, Group, User, db, utcnow
+from .models import ApiToken, Group, User, UserSession, db, utcnow
 from .rbac import Principal
 
 CSRF_HEADER = ("X-Requested-With", "labdex")
@@ -125,25 +132,96 @@ def _token_principal() -> Principal | None:
         db.session.commit()
     p = Principal(tok.user, via="token", read_only=tok.read_only, label=f"{tok.user.username} (token {tok.name})")
     p.token_id = tok.id
+    p.token_secrets = bool(tok.secrets)
     return p
 
 
 def _session_principal() -> Principal | None:
-    uid = session.get("uid")
-    if not uid:
+    sid = session.get("sid")
+    if not sid:
         return None
-    user = db.session.get(User, uid)
-    if user is None or not user.active or session.get("pwv") != _password_version(user):
+    row = db.session.scalar(db.select(UserSession).where(UserSession.sid_hash == _sid_hash(sid)))
+    now = utcnow()
+    if row is None or row.expires_at < now:
         session.clear()
         return None
+    user = row.user
+    if not user.active or session.get("pwv") != _password_version(user):
+        session.clear()
+        return None
+    if now - row.last_seen_at > timedelta(minutes=5):
+        row.last_seen_at = now
+        db.session.commit()
     p = Principal(user, via="session")
     p.session_pwv = session.get("pwv") or ""
+    p.session_id = row.id
+    p.pending = pending(user, row)
     return p
 
 
 def _password_version(user: User) -> str:
     """Changes when the password changes, so old sessions end."""
     return security.hash_token(user.password_hash or user.username)[:12]
+
+
+def _sid_hash(sid: str) -> str:
+    return hashlib.sha384(b"labdex-session:" + sid.encode()).hexdigest()
+
+
+# ------------------------------------------------------------- second factor
+def mfa_policy() -> str:
+    """Who must use two-factor sign-in with a password: admins (default), everyone, or off."""
+    v = str(current_app.config.get("LABDEX_MFA") or "admins").strip().lower()
+    return v if v in ("admins", "everyone", "off") else "admins"
+
+
+def mfa_enabled(user: User) -> bool:
+    return bool(user.mfa and user.mfa.get("secret"))
+
+
+def mfa_required(user: User) -> bool:
+    from . import demo
+    if demo.enabled():
+        return False  # everyone shares the demo account
+    policy = mfa_policy()
+    return policy == "everyone" or (policy == "admins" and bool(user.is_admin))
+
+
+def pending(user: User, row: UserSession | None) -> str:
+    """What a signed-in browser session must do before anything else: '' (nothing),
+    'password_change' (the bootstrap administrator) or 'mfa_setup' (an administrator without a
+    second factor). OpenID Connect sessions leave the second factor to the provider."""
+    if row is not None and row.via == "password":
+        if user.must_change_password:
+            return "password_change"
+        if not row.mfa and mfa_required(user):
+            return "mfa_setup"
+    return ""
+
+
+def check_code(user: User, code: str) -> bool:
+    """A TOTP code (each one works once) or an unused recovery code (then used up)."""
+    if not mfa_enabled(user):
+        return False
+    vault = current_app.extensions["labdex"]["vault"]
+    m = dict(user.mfa)
+    try:
+        secret = vault.decrypt(m["secret"])
+    except security.Tampered:
+        return False
+    step = security.totp_counter(secret, code)
+    if step is not None:
+        if step <= int(m.get("step") or 0):
+            return False  # replayed
+        user.mfa = {**m, "step": step}
+        return True
+    h = security.hash_recovery(code)
+    left = list(m.get("recovery") or [])
+    for i, stored in enumerate(left):
+        if hmac.compare_digest(stored, h):
+            user.mfa = {**m, "recovery": left[:i] + left[i + 1:]}
+            return True
+    return False
 
 
 def resolve() -> Principal:
@@ -168,17 +246,73 @@ def csrf_ok() -> bool:
 
 
 # ---------------------------------------------------------------- sessions
-def login_session(user: User) -> None:
+def login_session(user: User, via: str = "password", mfa: bool = False) -> UserSession:
+    """A new server-side session for this browser (a fresh id: no fixation)."""
+    now = utcnow()
+    db.session.execute(db.delete(UserSession).where(UserSession.user_id == user.id, UserSession.expires_at < now))
+    sid = secrets.token_urlsafe(32)
+    row = UserSession(user=user, sid_hash=_sid_hash(sid), via=via, mfa=bool(mfa or via == "oidc"),
+                      ip=client_ip()[:64], agent=(request.headers.get("User-Agent") or "")[:256],
+                      created_at=now, last_seen_at=now, expires_at=now + current_app.permanent_session_lifetime)
+    db.session.add(row)
     session.clear()
     session.permanent = True
-    session["uid"] = user.id
+    session["sid"] = sid
     session["pwv"] = _password_version(user)
-    user.last_login = utcnow()
+    user.last_login = now
+    return row
+
+
+def current_session() -> UserSession | None:
+    p = g.get("principal")
+    sid = getattr(p, "session_id", None) if p is not None else None
+    return db.session.get(UserSession, sid) if sid else None
 
 
 def logout_session() -> None:
+    row = current_session()
+    if row is not None:
+        db.session.delete(row)
+        db.session.commit()
     session.clear()
+
+
+def end_sessions(user: User, keep: int | None = None) -> int:
+    """Sign the user out everywhere (but the session `keep`)."""
+    q = db.delete(UserSession).where(UserSession.user_id == user.id)
+    if keep:
+        q = q.where(UserSession.id != keep)
+    return db.session.execute(q).rowcount or 0
 
 
 def user_count() -> int:
     return db.session.scalar(db.select(db.func.count()).select_from(User))
+
+
+# ---------------------------------------------------------------- cookies
+def https_request() -> bool:
+    """Whether the browser reached labdex over HTTPS: directly, through a trusted proxy that
+    says so (X-Forwarded-Proto), or as the public URL in the settings says."""
+    if request.is_secure:
+        return True
+    if _trusted_proxy() and request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() == "https":
+        return True
+    from . import naming
+    try:
+        return (naming.get_setting("public_url") or "").startswith("https://")
+    except Exception:  # no database yet
+        return False
+
+
+def cookie_secure() -> bool:
+    """LABDEX_COOKIE_SECURE true/false wins; unset, cookies are Secure whenever the request came
+    over HTTPS (see https_request), so nobody has to remember the setting behind a proxy."""
+    forced = current_app.config.get("SESSION_COOKIE_SECURE")
+    if forced is not None:
+        return bool(forced)
+    return https_request()
+
+
+class SessionInterface(SecureCookieSessionInterface):
+    def get_cookie_secure(self, app) -> bool:
+        return cookie_secure()

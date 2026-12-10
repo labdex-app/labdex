@@ -13,7 +13,7 @@ import pytest
 
 from labdex import inventory
 
-from .conftest import ADMIN, client
+from .conftest import client, setup_admin
 
 pytestmark = pytest.mark.skipif(os.environ.get("LABDEX_PERF") != "1", reason="set LABDEX_PERF=1")
 
@@ -40,7 +40,7 @@ def big(app):
     import yaml
     inventory.import_yaml(yaml.safe_dump(build(1000), sort_keys=False))
     c = client(app)
-    assert c.post("/api/auth/setup", json=ADMIN).status_code == 201
+    setup_admin(c)
     return c
 
 

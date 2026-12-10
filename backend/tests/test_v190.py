@@ -100,6 +100,7 @@ def _unifi_checks(admin, fake, job):
 
 
 @pytest.mark.parametrize("classic", [False, True], ids=["unifi-os", "network-app"])
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unifi_local_account(admin, classic):
     fake = FakeUniFiOS(classic=classic)
     srv = FakeServer(fake)
@@ -112,6 +113,7 @@ def test_unifi_local_account(admin, classic):
         srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unifi_local_account_errors_say_what_to_do(admin):
     fake = FakeUniFiOS()
     srv = FakeServer(fake)
@@ -127,6 +129,7 @@ def test_unifi_local_account_errors_say_what_to_do(admin):
         srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unifi_needs_only_what_its_sign_in_uses(admin):
     make_instance(admin, "unifi", "u2", {"auth": "cloud", "api_key": "k"})  # no URL, username or password for Site Manager
     admin.post("/api/integrations", json={"plugin_id": "unifi", "name": "u3"})
@@ -134,6 +137,7 @@ def test_unifi_needs_only_what_its_sign_in_uses(admin):
     assert r.status_code == 422 and {e["field"] for e in r.get_json()["errors"]} == {"username", "password"}, r.get_json()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_unifi_site_manager(admin):
     fake = FakeSiteManager()
     home = fake.consoles["c-home"]

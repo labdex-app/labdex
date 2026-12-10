@@ -44,6 +44,11 @@ def _still_allowed(p) -> bool:
         return False
     if p.via == "session" and p.session_pwv and auth._password_version(u) != p.session_pwv:
         return False
+    if p.via == "session" and p.session_id:  # signed out (here or everywhere) or expired
+        from ..models import UserSession
+        row = db.session.get(UserSession, p.session_id)
+        if row is None or row.expires_at < utcnow():
+            return False
     if p.via == "token" and p.token_id:
         t = db.session.get(ApiToken, p.token_id)
         if t is None or (t.expires_at and t.expires_at < utcnow()):

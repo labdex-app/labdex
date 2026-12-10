@@ -10,6 +10,7 @@ import StatusBar from './components/StatusBar.vue'
 import { setTextSize, setTheme, textSize, theme } from './theme'
 import ConfirmHost from './components/ConfirmHost.vue'
 import Login from './views/Login.vue'
+import SignInGate from './components/SignInGate.vue'
 import { SECTIONS, entryFor } from './nav'
 import { isPinned, loadAuth, loadMeta, loadNav, loadSidebar, pendingHere, refreshBar, refreshLint, refreshPending, setSite, stamp, startEvents, state, stopEvents, togglePin } from './store'
 
@@ -149,7 +150,7 @@ async function start() {
   let st
   try {
     st = await loadAuth()
-    if (st.user) await loadMeta()
+    if (st.user && !st.user.pending) await loadMeta()
   } catch (e) {
     error.value = `Can't reach the labdex API: ${e.message}`
     return
@@ -157,7 +158,7 @@ async function start() {
     retrying.value = false
   }
   error.value = ''
-  if (st.user) boot()
+  if (st.user && !st.user.pending) boot()
 }
 
 function boot() {
@@ -176,14 +177,14 @@ async function signedIn() {
   let st
   try {
     st = await api.get('/api/auth/status')
-    if (st.user) await loadMeta()
+    if (st.user && !st.user.pending) await loadMeta()
   } catch (e) {
     throw new Error(`Signed in, but labdex didn't load: ${e.message}`, { cause: e })
   }
   if (!st.user) throw new Error("Signed in, but the browser didn't keep the session. Open labdex at the address it expects (http or https), then try again.")
   state.auth = st
   error.value = ''
-  boot()
+  if (!st.user.pending) boot() // else the sign-in gate first: a new password, a second factor
 }
 
 async function logout() {
@@ -208,6 +209,7 @@ onMounted(() => { start(); window.addEventListener('keydown', sideKey) })
   <div v-if="error" class="page"><div class="errbox" role="alert">{{ error }}
     <button class="btn small" :disabled="retrying" @click="start">{{ retrying ? 'Retrying…' : 'Retry' }}</button></div></div>
   <Login v-else-if="state.auth && !state.auth.user" :signed-in="signedIn" @done="start" />
+  <SignInGate v-else-if="state.auth?.user?.pending" :done="signedIn" :logout="logout" />
   <div v-else-if="state.meta" class="shell" :class="{ small, drawer }">
     <a href="#main" class="skip">Skip to the page</a>
     <aside class="side">

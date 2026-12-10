@@ -598,9 +598,31 @@ class User(db.Model):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_login: Mapped[datetime | None] = mapped_column()
     prefs: Mapped[dict | None] = mapped_column(JSONValue, nullable=True)  # {"sidebar": {pins, hidden, order}}
+    # two-factor sign-in: {"secret": {"$aes": …}, "step": last used time step, "recovery": [sha384 …], "since": iso}
+    mfa: Mapped[dict | None] = mapped_column(JSONValue, nullable=True)
+    must_change_password: Mapped[bool] = mapped_column(default=False)  # the bootstrap administrator
 
     groups: Mapped[list[Group]] = relationship(secondary=user_groups, back_populates="members")
     tokens: Mapped[list[ApiToken]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    sessions: Mapped[list[UserSession]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class UserSession(db.Model):
+    """A browser sign-in, kept on the server so that signing out (or out everywhere) ends it.
+    The cookie holds the id; only its hash is stored."""
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
+    sid_hash: Mapped[str] = mapped_column(String(96), unique=True)
+    via: Mapped[str] = mapped_column(String(16), default="password")  # password, oidc
+    mfa: Mapped[bool] = mapped_column(default=False)  # the second factor was given
+    reauth_at: Mapped[datetime | None] = mapped_column()  # last confirmed who it is (vault reveals)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    agent: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="sessions")
 
 
 class Group(db.Model):
@@ -654,6 +676,7 @@ class ApiToken(db.Model):
     prefix: Mapped[str] = mapped_column(String(16), unique=True)
     token_hash: Mapped[str] = mapped_column(String(64))
     read_only: Mapped[bool] = mapped_column(default=False)
+    secrets: Mapped[bool] = mapped_column(default=False)  # may reveal vault values (asked for when created)
     expires_at: Mapped[datetime | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column()
@@ -720,6 +743,10 @@ class VaultKey(db.Model):
     wrapped: Mapped[str] = mapped_column(Text)  # base64(nonce + AES-GCM(master))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     rotated_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    # backups are encrypted to this key pair (backup.py): the public half (DER, base64) is plain so
+    # backups run while the vault is sealed; the private half is wrapped with the master key
+    backup_public: Mapped[str | None] = mapped_column(Text, nullable=True)
+    backup_private: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class VaultEntry(db.Model):

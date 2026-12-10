@@ -4,8 +4,23 @@ The ways into labdex and onto the hosts it manages, what guards each one, and wh
 Update this page whenever a pull request adds a way in (an API, an agent message, a plugin hook,
 a webhook).
 
-TODO: the web UI and REST API, sign-in, plugins and webhooks are not written up here yet. Until
-they are, see [Security review (1.0)](operate/security-review.md) and [Security](operate/security.md).
+TODO: the web UI and REST API, plugins and webhooks are not written up here yet. Until they are,
+see [Security review (1.0)](operate/security-review.md) and [Security](operate/security.md).
+
+## Sign-in and sessions
+
+| | |
+| --- | --- |
+| Ways in | Password (plus TOTP), OpenID Connect, an SSO header from a trusted proxy, API tokens |
+| Guards | scrypt hashes; throttling per client and per user; example passwords refused; TOTP required for administrators with a password (`LABDEX_MFA`), codes single-use, recovery codes hashed (SHA-384); server-side sessions (only a SHA-384 hash of the id stored), ended by sign-out, password change or reset; HttpOnly, SameSite=Strict cookies, Secure over HTTPS; `X-Requested-With` on writes; tokens hashed, expiring (≤ 366 days), revealing secrets only when made for it; reveals need a fresh confirmation (password, code or OIDC `prompt=login`) every 5 minutes |
+| Left | TOTP secrets are encrypted with `secret.key` (labdex must read them before anyone unseals the vault): a copy of `/data` gives them. OpenID Connect and SSO-proxy users rely on the provider's second factor. Tokens made before 1.27 keep no expiry and may still reveal secrets until replaced. TOTP uses HMAC-SHA1 (what authenticator apps support) |
+
+## Secrets at rest
+
+| | |
+| --- | --- |
+| Guards | Secret settings are vault references; the vault is sealed after every start (scrypt N=2^17 for new vaults, AES-256-GCM); a save that moves a kept secret needs `secret:apply`; backups encrypted to the vault's P-384 backup key or a passphrase |
+| Left | One-off job parameters and TOTP secrets use `secret.key` (AES-256-GCM). Inline values from before 1.27 stay under `secret.key` until the next unseal. The backup key pair is ECDH P-384 (CNSA 1.0) until the cryptography library offers ML-KEM. A separate `labdex worker` process can't read the vault, so jobs that need secrets run in the web process |
 
 ## Host agent link
 

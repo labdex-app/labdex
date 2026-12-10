@@ -10,6 +10,8 @@ from labdex.models import Job, db
 
 from .test_plugins import make_instance, run
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 APPS = """
 - name: grafana
   namespace: monitoring

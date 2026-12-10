@@ -1,4 +1,5 @@
 """v0.5.7: delegated IPv6 prefixes read from OPNsense."""
+import pytest
 from labdex import prefixes
 from labdex.generators import aliases, dns
 
@@ -15,6 +16,7 @@ def test_derive():
     assert prefixes.derive("nonsense", 1, 64) is None
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_sync_prefixes_from_opnsense(admin):
     n = admin.get("/api/networks/srv").get_json()
     n["prefixes"].append({"family": 6, "source": "delegated", "delegated_from": "wan", "prefix_id": "0x64", "length": 64,

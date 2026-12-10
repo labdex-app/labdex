@@ -38,8 +38,12 @@ browser.
 
 The eye shows one field, for 30 seconds; the copy button copies it without showing it.
 Both need `secret:apply` on the entry, and both are written to History (*revealed
-hosts/srv-pm-pve-01/root#password*). In the browser, labdex asks for your password again
-before the first reveal, and again after 5 minutes.
+hosts/srv-pm-pve-01/root#password*). In the browser, labdex asks you to confirm who you are
+before the first reveal, and again after 5 minutes: with your password, a code from your
+authenticator, or by signing in again at your OpenID Connect provider (labdex asks it for a
+fresh sign-in). Users signed in by an SSO proxy confirm with a code, so they set up two-factor
+sign-in on their account page first. Confirming is throttled like signing in. API tokens
+reveal only when they were made with *may reveal secrets*.
 
 ## Rights
 
@@ -61,9 +65,20 @@ Plugins and Ansible variables don't hold a copy, they point at a field:
 - a plugin's secret setting: *from the vault*, then pick `fw/opnsense#key`;
 - an Ansible variable: `api_key: {$secret: vault:fw/opnsense#key}`.
 
+A secret **typed into** a plugin's form, a notification channel or a job template goes into
+the vault too, as `labdex/integrations/<name>/<setting>` (or `labdex/notifications/…`,
+`labdex/templates/…`), and the setting points at it. So the vault has to be set up and
+unsealed to type one in. Values typed in before 1.27 (encrypted with `secret.key` only) move
+there the first time an administrator unseals the vault; History lists them, and any that no
+longer decrypt have to be typed again.
+
 The value is read when the job runs, so a changed secret reaches every user on its next run.
 Pointing at a secret for the first time needs `secret:apply` on it, because it hands the
-secret to the plugin or to Ansible; what someone else pointed at stays when you edit. An
+secret to the plugin or to Ansible; what someone else pointed at stays when you edit. But a
+save that changes **where** a kept secret goes needs `secret:apply` on it again: another
+setting of the integration (its URL, TLS check …), the hosts it covers, a host's name,
+addresses, features or other variables, a feature's playbooks, roles, path or variables, a job
+template's host or action. Typing the secret again also works. An
 entry's dialog shows who uses it; it can't be deleted while anything does, and renaming
 it takes the references along.
 
@@ -88,8 +103,9 @@ master key ──AES-GCM──▶ a data key per version ──AES-GCM──▶ 
 - Each ciphertext is bound to its entry and version, so blobs swapped between entries
   don't decrypt.
 - Changing the passphrase re-wraps the master key; the entries stay as they are.
-- `secret.key` (for integration settings) has nothing to do with the vault: neither
-  opens the other.
+- New vaults use scrypt with N=2^17 (128 MiB); a vault set up before keeps its parameters
+  until the passphrase is changed.
+- `secret.key` has nothing to do with the vault: neither opens the other.
 - labdex runs as one process (the Docker image starts one worker with threads). If you
   run several workers or processes, each one would have to be unsealed on its own; the
   separate `labdex worker` process never reads the vault.

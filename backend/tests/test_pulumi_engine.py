@@ -12,6 +12,8 @@ from labdex.models import Integration, db
 
 from .test_sites import add_public
 
+pytestmark = pytest.mark.usefixtures("vault")  # secret settings live in the vault
+
 
 def host(name, fun="", ip4="", ip6="", **ms):
     ifs = [{"network": "contabo", "ip4": ip4, "ip6": ip6, "ip6_all": [ip6] if ip6 else [], "primary": True}] if (ip4 or ip6) else []
@@ -235,7 +237,7 @@ def test_backups_carry_the_stacks(app, tmp_path, monkeypatch):
     (root / "work").mkdir()
     (root / "work" / "Pulumi.yaml").write_text("name: x")
     _, blob, manifest = backup.create("test")
-    files = backup.open_archive(blob)
+    files = backup.open_archive(blob, "test vault passphrase")  # encrypted to the vault
     with tarfile.open(fileobj=io.BytesIO(files["pulumi-state.tar.gz"])) as tar:
         assert tar.getnames() == ["pulumi/public-iac/.pulumi/stacks/labdex-public-iac/public.json"]
 

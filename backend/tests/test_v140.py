@@ -40,6 +40,7 @@ def plan(admin, name, action="create_guests"):
     return job, admin.get(f"/api/jobs/{job['id']}").get_json()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_off_by_default(admin, pve):
     make_instance(admin, "proxmox", "pve", settings(pve, allow_create=False))
     planned(admin, "srv-ct-web-01", "10.10.100.90")
@@ -48,6 +49,7 @@ def test_off_by_default(admin, pve):
     assert not pve.calls
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_create_container_and_vm(admin, pve):
     make_instance(admin, "proxmox", "pve", settings(pve, disk=12))
     planned(admin, "srv-ct-web-01", "10.10.100.90")
@@ -107,6 +109,7 @@ def test_create_container_and_vm(admin, pve):
     assert "srv-ct-web-01" in rows
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_one_host_disk_and_failure(admin, pve):
     make_instance(admin, "proxmox", "pve", settings(pve))
     planned(admin, "srv-vm-big-01", "10.10.100.95")

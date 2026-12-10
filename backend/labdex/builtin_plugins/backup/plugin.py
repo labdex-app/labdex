@@ -69,10 +69,22 @@ class S3:
 
 class Plugin(Base):
     def _passphrase(self):
-        p = self.settings.get("passphrase") or ""
-        if self.settings.get("target") == "s3" and not p:
-            raise PluginError("set an encryption passphrase before backing up to S3")
-        return p
+        return self.settings.get("passphrase") or ""
+
+    def _encryption(self) -> str:
+        """How the next backup is encrypted: passphrase, vault, or '' (not at all)."""
+        from labdex import keyvault
+        if self.settings.get("passphrase"):
+            return "passphrase"
+        return "vault" if keyvault.backup_recipient() else ""
+
+    def _create(self):
+        from flask import current_app
+        unencrypted = bool(self.settings.get("unencrypted")) and self.settings.get("target") != "s3"
+        try:
+            return backup.create(current_app.config["LABDEX_VERSION"], self._passphrase(), unencrypted=unencrypted)
+        except backup.BackupError as exc:
+            raise PluginError(str(exc)) from None
 
     def _folder(self) -> Path:
         return Path(self.settings.get("path") or (self.ctx.data_dir / "backups"))
@@ -93,8 +105,7 @@ class Plugin(Base):
         return sorted((i for i in items if i["name"].startswith(backup.PREFIX)), key=lambda i: i["name"], reverse=True)
 
     def run_backup(self, params):
-        from flask import current_app
-        name, data, manifest = backup.create(current_app.config["LABDEX_VERSION"], self._passphrase())
+        name, data, manifest = self._create()
         if self.settings.get("target") == "s3":
             s3, prefix = self._s3(), self.settings.get("s3_prefix") or ""
             s3.put(prefix + name, data)
@@ -107,7 +118,8 @@ class Plugin(Base):
             tmp.chmod(0o600)
             tmp.rename(d / name)
             where = str(d / name)
-        self.log(f"wrote {where} ({len(data)} bytes{', encrypted' if manifest['encrypted'] else ', NOT encrypted'})")
+        how = {"passphrase": ", encrypted with the backup passphrase", "vault": ", encrypted: the vault passphrase opens it"}
+        self.log(f"wrote {where} ({len(data)} bytes{how.get(manifest['encryption'], ', NOT encrypted')})")
         removed = self._retention()
         return {"message": f"{name} ({len(data) // 1024} KB){' — not encrypted' if not manifest['encrypted'] else ''}",
                 "file": name, "removed": removed}
@@ -125,7 +137,7 @@ class Plugin(Base):
 
     def widget_last(self, host):
         items = self._list()
-        enc = bool(self.settings.get("passphrase"))
+        enc = bool(self._encryption())
         if not items:
             return {"kind": "stat", "value": "none", "tone": "err", "sub": "no backup yet", "link": f"/integrations/{self.ctx.name}?tab=backups"}
         newest = dt.datetime.fromisoformat(items[0]["modified"].replace("Z", "+00:00"))
@@ -138,8 +150,7 @@ class Plugin(Base):
                 "sub": f"{len(items)} kept · {'encrypted' if enc else 'NOT encrypted'}"}
 
     def export_download(self, params):
-        from flask import current_app
-        name, data, _ = backup.create(current_app.config["LABDEX_VERSION"], self.settings.get("passphrase") or "")
+        name, data, _ = self._create()
         return ExportFile(name, "application/octet-stream", data)
 
     def endpoint_backups(self, args):
@@ -148,10 +159,12 @@ class Plugin(Base):
     def page_backups(self, args):
         items = self._list()
         where = f"s3://{self.settings.get('s3_bucket')}/{self.settings.get('s3_prefix') or ''}" if self.settings.get("target") == "s3" else str(self._folder())
+        enc = self._encryption()
         return {"summary": [{"label": "backups", "value": len(items), "tone": "ok" if items else "warn"},
-                            {"label": "encrypted", "value": "yes" if self.settings.get("passphrase") else "NO",
-                             "tone": "ok" if self.settings.get("passphrase") else "err"}],
+                            {"label": "encrypted", "value": {"passphrase": "passphrase", "vault": "vault key"}.get(enc, "NO"),
+                             "tone": "ok" if enc else "err"}],
                 "sections": [{"title": f"Backups in {where}", "type": "table",
                               "columns": [{"key": "name", "label": "File"}, {"key": "size_kb", "label": "KB"}, {"key": "modified", "label": "Written"}],
                               "rows": [{**i, "size_kb": i["size"] // 1024} for i in items], "empty": "No backups yet."}],
-                "note": "Restore with: labdex backup restore FILE (see README). secret.key is never in a backup."}
+                "note": "Restore with: labdex backup restore FILE (see README). Backups without a passphrase of their own open with "
+                        "the vault passphrase as it was when they were made. secret.key is never in a backup."}

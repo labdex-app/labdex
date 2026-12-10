@@ -112,6 +112,16 @@ def save(data: dict, existing: Feature | None = None) -> Feature:
         if bad:
             errors.append({"field": key, "message": f"relative paths/names only: {', '.join(bad)}"})
         lists[key] = items
+    if existing is not None and not errors:
+        # the playbooks, roles, path (which hosts) and other variables decide where kept secrets go
+        from . import ansiblevault, secretstore
+        kept = ansiblevault.refs(existing.vars or {}) & ansiblevault.refs(fvars)
+        def blank(v):  # the variables without their secrets: adding or dropping a secret moves nothing
+            return {k: x for k, x in ansiblevault.replace(v or {}, lambda ref: "<secret>").items() if x != "<secret>"}
+        changed = [k for k, was, now in (("path", existing.path, path), ("playbooks", list(existing.playbooks or []), lists["playbooks"]),
+                                         ("roles", list(existing.roles or []), lists["roles"]), ("variables", blank(existing.vars), blank(fvars)))
+                   if was != now]
+        errors += secretstore.check_moved(kept, kept, changed, "vars")
     if errors:
         raise store.ValidationError(errors)
     f = existing or Feature()

@@ -1,5 +1,6 @@
 """1.1: Traefik and Docker discovery; absolute service names."""
 
+import pytest
 from .fakes import FakeDocker, FakeTraefik, docker_container
 from .test_plugins import make_instance, run
 from .test_v03 import host, put_host
@@ -38,6 +39,7 @@ SERVICES = [
 ]
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_traefik_import(admin):
     t = FakeTraefik(ROUTERS, SERVICES, auth=("ro", "pw"))
     try:
@@ -62,6 +64,7 @@ def test_traefik_import(admin):
         t.srv.close()
 
 
+@pytest.mark.usefixtures("vault")  # secret settings live in the vault
 def test_docker_import(admin):
     cs = [
         docker_container("grafana", "grafana/grafana:11", ports=[{"IP": "0.0.0.0", "PrivatePort": 3000, "PublicPort": 3000, "Type": "tcp"}],

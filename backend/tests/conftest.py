@@ -75,11 +75,47 @@ def loaded(app):
     return app
 
 
+def enrol_mfa(c) -> str:
+    """Turn on two-factor sign-in for the client's user (administrators need it); returns the secret."""
+    from labdex import security
+    r = c.post("/api/auth/mfa/setup")
+    assert r.status_code == 200, r.get_json()
+    secret = r.get_json()["secret"]
+    r = c.post("/api/auth/mfa/enable", json={"code": security.totp(secret)})
+    assert r.status_code == 200, r.get_json()
+    c.mfa_secret, c.recovery_codes = secret, r.get_json()["recovery_codes"]
+    return secret
+
+
+def setup_admin(c, vault: bool = True):
+    """The first administrator on a fresh app, with a second factor, and the vault set up (secret
+    settings live there)."""
+    r = c.post("/api/auth/setup", json=ADMIN)
+    assert r.status_code == 201, r.get_json()
+    enrol_mfa(c)
+    if vault:
+        r = c.post("/api/vault/init", json={"passphrase": "test vault passphrase"})
+        assert r.status_code == 200, r.get_json()
+    return c
+
+
+@pytest.fixture(autouse=True)
+def _sealed():
+    """Each test starts with the vault sealed (the unsealed key lives in the process)."""
+    from labdex import keyvault
+    keyvault.seal()
+    keyvault._tries.clear()
+    yield
+    keyvault.seal()
+
+
 @pytest.fixture
 def admin(loaded):
     c = client(loaded)
     r = c.post("/api/auth/setup", json=ADMIN)
     assert r.status_code == 201, r.get_json()
+    assert r.get_json()["pending"] == "mfa_setup"
+    enrol_mfa(c)
     return c
 
 

@@ -32,7 +32,9 @@ PATH_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63}){0,
 FIELD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 MIN_PASSPHRASE = 12
 KEEP_VERSIONS = 10
-SCRYPT = (2 ** 15, 8, 1)  # n, r, p: ~32 MiB and a few hundred ms, once per unseal
+# n, r, p for new wraps: 128 MiB and about a second, once per unseal (OWASP's minimum is 2^17).
+# The kdf string stored with the key records what was used, so older vaults (2^15) still open.
+SCRYPT = (2 ** 17, 8, 1)
 MASTER_AAD = b"labdex-vault-master-v1"
 
 _master: bytes | None = None
@@ -92,10 +94,43 @@ def init(passphrase: str) -> None:
     _check_passphrase(passphrase)
     master, salt = os.urandom(32), os.urandom(16)
     kdf = "scrypt:{}:{}:{}".format(*SCRYPT)
-    db.session.add(VaultKey(salt=_b64(salt), kdf=kdf, wrapped=_seal_with(_kek(passphrase, salt, kdf), master, MASTER_AAD)))
+    row = VaultKey(salt=_b64(salt), kdf=kdf, wrapped=_seal_with(_kek(passphrase, salt, kdf), master, MASTER_AAD))
+    db.session.add(row)
+    _ensure_backup_key(row, master)
     db.session.flush()
     with _lock:
         _master = master
+
+
+BACKUP_KEY_AAD = b"labdex-backup-key-v1"
+
+
+def _ensure_backup_key(row: VaultKey, master: bytes) -> None:
+    """The key pair backups are encrypted to (ECDH P-384, CNSA 1.0 until ML-KEM is in the
+    cryptography library): made when the vault is set up, or at the first unseal of an older one."""
+    if row.backup_public:
+        return
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP384R1())
+    priv = key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    row.backup_public = _b64(key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))
+    row.backup_private = _seal_with(master, priv, BACKUP_KEY_AAD)
+
+
+def backup_recipient() -> dict | None:
+    """What backup.py needs to encrypt a backup that the vault passphrase opens (no unseal
+    needed): the public key, the wrapped private key and the wrapped master key."""
+    row = _row()
+    if row is None or not row.backup_public:
+        return None
+    return {"public": row.backup_public, "private": row.backup_private, "salt": row.salt, "kdf": row.kdf, "wrapped": row.wrapped}
+
+
+def open_backup_key(recipient: dict, passphrase: str) -> bytes:
+    """The private key (DER) from a backup's header, with the vault passphrase of that time."""
+    master = _open_with(_kek(passphrase or "", _unb64(recipient["salt"]), recipient["kdf"]), recipient["wrapped"], MASTER_AAD)
+    return _open_with(master, recipient["private"], BACKUP_KEY_AAD)
 
 
 def _check_passphrase(p: str) -> None:
@@ -121,6 +156,7 @@ def _unwrap(passphrase: str) -> bytes:
 def unseal(passphrase: str) -> None:
     global _master
     master = _unwrap(passphrase)
+    _ensure_backup_key(_row(), master)
     with _lock:
         _master = master
 

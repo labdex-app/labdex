@@ -776,6 +776,8 @@ def save_host(data: dict, existing: Host | None = None) -> Host:
             e.add(f"{f}.name" if on_name else f"{f}.value", msg)
             continue
         recs.append({"name": rname, "type": rtype, "value": rvalue, "position": idx})
+    if existing is not None and not e.items:
+        _check_moved_host_secrets(existing, name, ifaces, hvars, fpaths, e)
     e.raise_if_any()
 
     h = existing or Host()
@@ -819,6 +821,29 @@ def save_host(data: dict, existing: Host | None = None) -> Host:
         db.session.flush()
         save_links(h, links)
     return h
+
+
+def _check_moved_host_secrets(existing: Host, name: str, ifaces: list[dict], hvars: dict, fpaths: list[str], e) -> None:
+    """Secrets the host's variables keep pointing at go to wherever the host is: changing its name,
+    addresses, features or the rest of its variables hands them to somewhere new, which takes
+    secret:apply on them (secretstore.check_moved)."""
+    from . import ansiblevault, secretstore
+    kept = ansiblevault.refs(existing.vars or {}) & ansiblevault.refs(hvars)
+    if not kept:
+        return
+    def blank(v):  # the variables without their secrets: adding or dropping a secret moves nothing
+        return {k: x for k, x in ansiblevault.replace(v or {}, lambda ref: "<secret>").items() if x != "<secret>"}
+    changed = []
+    if name != existing.name:
+        changed.append("name")
+    if sorted((i.ip4 or "", i.ip6 or "") for i in existing.interfaces) != sorted((i.get("ip4") or "", i.get("ip6") or "") for i in ifaces):
+        changed.append("addresses")
+    if list(existing.features or []) != list(fpaths):
+        changed.append("features")
+    if blank(existing.vars) != blank(hvars):
+        changed.append("variables")
+    for x in secretstore.check_moved(kept, kept, changed, "vars"):
+        e.add("vars", x["message"])
 
 
 # ====================================================================== aliases
