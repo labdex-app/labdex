@@ -640,8 +640,10 @@ def test_pin_a_host_and_hide_a_page(page, server):
 def test_agents_page(page, server, tmp_path):
     token = page.evaluate("""async () => (await (await fetch('/api/hosts/srv-vm-dns-01/agent/token', {method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}, body: '{}'})).json()).token""")
-    status = page.evaluate("""async (t) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: []})})).status""", token)
+    from labdex.agent import core
+    _, csr = core.new_request()  # client certificates are required by default (#122)
+    status = page.evaluate("""async ([t, csr]) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: [], csr})})).status""", [token, csr])
     assert status == 200
     page.goto(server + "/agents")
     page.wait_for_selector("td >> text=srv-vm-dns-01")
