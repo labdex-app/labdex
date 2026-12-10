@@ -191,6 +191,14 @@ const CAP_TEXT = { patch: 'Install updates', reboot: 'Reboot after updates', ans
           <dt>Version</dt><dd class="mono">{{ agent.version || '—' }} <span class="faint">on {{ agent.hostname }}</span></dd>
           <template v-if="agent.facts.os"><dt>OS</dt><dd>{{ agent.facts.os }} <span class="faint">· {{ agent.facts.kernel }}</span></dd></template>
           <dt>Address</dt><dd class="mono">{{ agent.address || '—' }}</dd>
+          <template v-if="agent.linked">
+            <dt>Encryption</dt>
+            <dd v-if="agent.tls?.version" :title="agent.tls.cipher">
+              <span class="mono">{{ agent.tls.version }} · {{ agent.tls.group || 'group unknown' }}</span>
+              <span :class="agent.tls.pq === true ? 'c-ok' : 'c-warn'"> · {{ agent.tls.pq === true ? 'post-quantum' : agent.tls.pq === false ? 'not post-quantum' : 'can’t tell' }}</span>
+              <span v-if="agent.pq_mode === 'required'" class="faint"> · required</span></dd>
+            <dd v-else class="c-warn">unknown: update the agent</dd>
+          </template>
           <template v-if="certOn">
             <dt>Certificate</dt>
             <dd v-if="agent.cert.issued" :title="agent.cert.sha256">

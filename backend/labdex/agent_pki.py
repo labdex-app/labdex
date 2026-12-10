@@ -34,7 +34,7 @@ from flask import current_app, request
 MODES = ("off", "optional", "required")
 CA_KEY = "agent-ca.key"
 CA_CERT = "agent-ca.pem"
-CA_YEARS = 20
+CA_YEARS = 10  # a new CA; one made before keeps its own dates
 CERT_DAYS = 365
 RENEW_BEFORE = timedelta(days=30)
 MAX_CERT = 16 * 1024
@@ -59,6 +59,12 @@ def _paths() -> tuple[Path, Path]:
     return d / CA_KEY, d / CA_CERT
 
 
+def _hash_for(key):
+    """SHA-384 for a P-384 (or larger) CA key, SHA-256 for an older P-256 one."""
+    from cryptography.hazmat.primitives import hashes
+    return hashes.SHA256() if key.curve.key_size < 384 else hashes.SHA384()
+
+
 def ca():
     """(key, certificate) of the agents' CA, made once in the data folder (the key with mode 0600)."""
     from cryptography import x509
@@ -71,7 +77,8 @@ def ca():
         return cached
     key_path, cert_path = _paths()
     if not key_path.exists():
-        key = ec.generate_private_key(ec.SECP256R1())
+        # P-384 with SHA-384: CNSA 1.0. A CA made before (P-256) stays until it is replaced.
+        key = ec.generate_private_key(ec.SECP384R1())
         name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "labdex"),
                           x509.NameAttribute(NameOID.COMMON_NAME, "labdex agent CA")])
         now = _now()
@@ -83,7 +90,7 @@ def ca():
                                              data_encipherment=False, key_agreement=False, key_cert_sign=True, crl_sign=True,
                                              encipher_only=False, decipher_only=False), critical=True)
                 .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
-                .sign(key, hashes.SHA256()))
+                .sign(key, hashes.SHA384()))
         key_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -112,7 +119,7 @@ def issue(csr_pem: str, agent_id: str) -> tuple[str, str, datetime]:
     """Sign a client certificate for the agent from its request. Only the request's public key is
     used: the subject is always CN=<agent id>. Returns (PEM, SHA-256 of the DER, not after, naive UTC)."""
     from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
@@ -141,7 +148,7 @@ def issue(csr_pem: str, agent_id: str) -> tuple[str, str, datetime]:
                                          encipher_only=False, decipher_only=False), critical=True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
-            .sign(ca_key, hashes.SHA256()))
+            .sign(ca_key, _hash_for(ca_key)))
     der = cert.public_bytes(serialization.Encoding.DER)
     return cert.public_bytes(serialization.Encoding.PEM).decode(), hashlib.sha256(der).hexdigest(), not_after.replace(tzinfo=None)
 

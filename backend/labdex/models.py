@@ -1141,6 +1141,9 @@ class Agent(db.Model):
     cert_prev_sha256: Mapped[str] = mapped_column(String(64), default="")
     cert_not_after: Mapped[datetime | None] = mapped_column()
     link_cert: Mapped[bool] = mapped_column(default=False)  # the current link presented the certificate
+    # what the current link's TLS handshake settled on, as the agent saw it (hello's tls):
+    # version, group, cipher, pq. The agent's view, so it covers a proxy in front of labdex too.
+    link_tls: Mapped[dict] = mapped_column(JSONValue, default=dict)
     discovery_every: Mapped[int] = mapped_column(default=60)  # minutes between scheduled discoveries, 0: off
     patches_every: Mapped[int] = mapped_column(default=360)  # minutes between scheduled patch reports, 0: off
     # what the agent said in its last hello and heartbeat

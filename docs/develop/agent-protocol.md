@@ -136,7 +136,7 @@ key.
     `root` is whether the agent runs as uid 0. `allow` is the sorted capability list from
     `agent.conf`.
 
-4. The agent MUST NOT follow redirects (the token would go along), MUST use TLS 1.2 or newer and
+4. The agent MUST NOT follow redirects (the token would go along), MUST use TLS 1.3 and
    MUST trust the system roots, or only `ca_file` when it is set. Timeout: 30 s.
 5. Answers:
 
@@ -176,7 +176,9 @@ Request headers:
 | `Labdex-Agent-Version` | The agent's version |
 | `Labdex-Agent-Protocol` | `1` |
 
-TLS: version 1.2 or newer, the system roots or only `ca_file` when set, and the certificate in `client.pem`
+TLS: version 1.3 only; the key exchanges `pq` in `agent.conf` allows (`prefer`: the TLS library's
+defaults, hybrid post-quantum first; `require`: only groups with ML-KEM; `cnsa`: only `MLKEM1024`);
+the system roots or only `ca_file` when set, and the certificate in `client.pem`
 presented when the server (or a proxy in front) asks for one. The agent MUST NOT follow
 redirects.
 
@@ -192,7 +194,7 @@ Agent → hub:
 
 | `t` | Fields | When |
 | --- | --- | --- |
-| `hello` | `version`, `protocol`, `hostname`, `root` (bool), `allow` (sorted list), `jobs` (sorted list of job types it runs), `facts` (object, see `facts`), `buffered` (records in the spool), `certs: true`, `cert_sha256` (hex SHA-256 of the DER of the certificate in `client.pem`, `""` for none) | First message on every link |
+| `hello` | `version`, `protocol`, `hostname`, `root` (bool), `allow` (sorted list), `jobs` (sorted list of job types it runs), `facts` (object, see `facts`), `buffered` (records in the spool), `certs: true`, `cert_sha256` (hex SHA-256 of the DER of the certificate in `client.pem`, `""` for none), `tls` (what this link's handshake settled on: `version` e.g. `"TLS 1.3"`, `group` e.g. `"X25519MLKEM768"`, `cipher`, `pq` (true when the group has ML-KEM, null when the agent can't tell); `{}` without TLS) | First message on every link |
 | `heartbeat` | `ts` (Unix time, float), `metrics` (object) | Every heartbeat interval |
 | `ack` | `id` | A job passed every check and is about to run |
 | `result` | `id`, `ok`, `result`, `error`, `started`, `finished`; or `id`, `ok: false`, `refused: true`, `error` | A job finished or was refused |
@@ -208,7 +210,7 @@ Hub → agent:
 | --- | --- | --- |
 | `welcome` | `host`, `heartbeat` (s), `server_time` | Set the heartbeat interval to `heartbeat` clamped to 1…300 (30 if missing or 0); replay the spool |
 | `ok` | — | Nothing (it counts as contact) |
-| `job` | `job` (JSON text), `sig` (base64) | Check and run it ([Jobs](#jobs)) |
+| `job` | `job` (JSON text), `sig` (base64), `alg` (`"ed25519"`; absent from older hubs) | Check and run it ([Jobs](#jobs)) |
 | `renew` | — | Make a new key and CSR, send `csr`, keep the key until `cert` arrives |
 | `cert` | `cert` (PEM), `ca`; or `error` | Save `cert` with the pending key in `client.pem`; used from the next link |
 | `bundle` | `sha256`, `data` (base64); or `sha256`, `error` | Hand the bytes (or the error) to the waiting `ansible.run` |
@@ -228,6 +230,7 @@ time for "last seen" but not its metrics, and doesn't answer it with `ok`.
 | 4403 | Runs as root and the host isn't allowed a root agent | Stop for good (exit 3) |
 | 4426 | Protocol version mismatch | Stop for good (exit 3) |
 | 4495 | No client certificate, or the wrong one | Reconnect with backoff (a proxy may get fixed) |
+| 4496 | The link's key exchange isn't post-quantum and the hub requires it (`LABDEX_AGENT_PQ=required`) | Reconnect with backoff (a proxy may get fixed) |
 | other | — | Reconnect with backoff |
 
 ### Reconnecting
@@ -262,6 +265,10 @@ The envelope inside `job`:
 | `by` | string | Who queued it (for the audit) |
 
 `sig` is the standard base64 (with padding) of the Ed25519 signature over the UTF-8 bytes of `job`.
+`alg` names the signature algorithm. Only `ed25519` is defined; a message without `alg` is
+Ed25519. It exists so a post-quantum algorithm (ML-DSA) can be added without a new protocol
+version. The agent checks the signature with the key it pinned at enrolment, never with a key or
+algorithm the message chooses.
 The public key is `signing_key` from `credentials.json`: standard base64 of the raw 32 bytes.
 
 ### Checks
@@ -272,6 +279,7 @@ and SHOULD be the same in every agent:
 | # | Check | Error text |
 | --- | --- | --- |
 | 1 | `job` and `sig` are strings | `not a signed job` |
+| 1a | `alg` is absent or `"ed25519"` | `unknown signature algorithm` |
 | 2 | Signature valid (bad base64 counts as invalid) | `bad signature` |
 | 3 | Envelope is an object with `v == 1` | `unknown job format` |
 | 4 | `agent` is this agent's id | `addressed to another agent` |

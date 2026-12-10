@@ -384,8 +384,40 @@ def hello(a: Agent, msg: dict, worker: str, address: str = "") -> None:
         if isinstance(msg.get("ssh_users"), list) else []
     if isinstance(msg.get("facts"), dict):
         a.facts = msg["facts"]
+    a.link_tls = link_tls(msg.get("tls"))
     a.address = address[:64]
     a.connected, a.linked_at, a.last_seen = worker, utcnow(), utcnow()
+
+
+PQ_MODES = ("prefer", "required")
+
+
+def pq_mode() -> str:
+    m = str(current_app.config.get("LABDEX_AGENT_PQ") or "prefer").strip().lower()
+    return m if m in PQ_MODES else "required"  # a typo is the strict reading, as with LABDEX_AGENT_MTLS
+
+
+def link_tls(raw) -> dict:
+    """hello's tls, kept short: version, group, cipher, and pq (True, False, or None when the agent
+    couldn't tell). An older agent sends none: {}."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {k: str(raw.get(k) or "")[:64] for k in ("version", "group", "cipher")}
+    pq = raw.get("pq")
+    out["pq"] = pq if isinstance(pq, bool) else None
+    return out
+
+
+def pq_problem(a: Agent) -> str:
+    """Why this link isn't post-quantum, when LABDEX_AGENT_PQ=required; '' when it may stay."""
+    if pq_mode() != "required" or a.link_tls.get("pq") is True:
+        return ""
+    t = a.link_tls or {}
+    if not t:
+        return "the agent didn't say how its link is encrypted: update it"
+    if t.get("pq") is None:
+        return "the agent can't tell its key exchange: use the Go agent"
+    return f"key exchange {t.get('group') or '?'} isn't post-quantum: see agent.conf pq and the proxy's TLS groups"
 
 
 def heartbeat(a: Agent, msg: dict) -> None:
@@ -702,6 +734,7 @@ def to_dict(a: Agent, now=None) -> dict:
             "jobs": list(a.jobs or []), "ansible_become": a.ansible_become, "ssh_users": list(a.ssh_users or []),
             "host_allow": list(a.host_allow or []), "discovery_every": a.discovery_every, "patches_every": a.patches_every,
             "facts": a.facts or {}, "metrics": a.metrics or {},
+            "tls": (a.link_tls or {}) if linked(a, now) else {}, "pq_mode": pq_mode(),
             "cert": {"mode": agent_pki.mode(), "issued": bool(a.cert_sha256), "sha256": a.cert_sha256,
                      "not_after": _iso(a.cert_not_after), "on_link": bool(a.link_cert and linked(a, now))}}
 

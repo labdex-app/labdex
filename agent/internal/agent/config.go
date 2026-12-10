@@ -37,6 +37,18 @@ type Config struct {
 	SSHPort int
 	// SSHUsers are the only users whose SSH keys labdex may manage (ssh_keys).
 	SSHUsers []string
+	// PQ is which key exchanges the link offers: prefer, require or cnsa (PQModes).
+	PQ string
+}
+
+// PQModes are the values of agent.conf's pq. prefer: Go's defaults, hybrid post-quantum first
+// with classical fallback; require: only key exchanges with ML-KEM, so a hub or proxy without them
+// fails the handshake instead of falling back quietly; cnsa: only pure ML-KEM-1024, as the CNSA 2.0
+// TLS profile asks.
+var PQModes = map[string][]tls.CurveID{
+	"prefer":  nil,
+	"require": {tls.SecP384r1MLKEM1024, tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.MLKEM1024},
+	"cnsa":    {tls.MLKEM1024},
 }
 
 // readINI reads the keys of one section the way Python's configparser does for simple files:
@@ -81,6 +93,13 @@ func LoadConfig(path, url string) (*Config, error) {
 	if c.StateDir == "" {
 		c.StateDir = StateDir
 	}
+	c.PQ = strings.ToLower(s["pq"])
+	if c.PQ == "" {
+		c.PQ = "prefer"
+	}
+	if _, ok := PQModes[c.PQ]; !ok {
+		return nil, fmt.Errorf("labdex-agent: pq must be prefer, require or cnsa, not %q", s["pq"])
+	}
 	c.SSHPort = 22
 	if v := s["ssh_port"]; v != "" {
 		p, err := strconv.Atoi(v)
@@ -121,11 +140,12 @@ func (c *Config) AllowList() []string {
 	return out
 }
 
-// TLS is the client TLS config: TLS 1.2 or newer; the system roots, or only ca_file when it is
+// TLS is the client TLS config: TLS 1.3 only (both ends are ours, and 1.3 is what every
+// post-quantum key exchange needs); the key exchanges of PQ; the system roots, or only ca_file when it is
 // set (as Python's ssl.create_default_context(cafile=…) does); the client certificate when there
 // is one, presented when the hub or its proxy asks.
 func (c *Config) TLS() (*tls.Config, error) {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: PQModes[c.PQ]}
 	if c.CAFile != "" {
 		pem, err := os.ReadFile(c.CAFile)
 		if err != nil {
@@ -145,6 +165,17 @@ func (c *Config) TLS() (*tls.Config, error) {
 		cfg.Certificates = []tls.Certificate{cert}
 	}
 	return cfg, nil
+}
+
+// TLSInfo is what the link's handshake settled on, for hello: the hub shows it and can refuse
+// a link without post-quantum key exchange. Empty for a link without TLS (tests).
+func TLSInfo(cs *tls.ConnectionState) map[string]any {
+	if cs == nil {
+		return map[string]any{}
+	}
+	group := cs.CurveID.String()
+	return map[string]any{"version": tls.VersionName(cs.Version), "group": group,
+		"cipher": tls.CipherSuiteName(cs.CipherSuite), "pq": strings.Contains(group, "MLKEM")}
 }
 
 // WritePrivate writes a file at once with mode 0600: aside, synced, renamed.

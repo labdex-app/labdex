@@ -139,11 +139,13 @@ type Agent struct {
 	conn       *websocket.Conn
 	bundles    map[string]chan bundleAnswer
 	pendingKey *ecdsa.PrivateKey
-	heartbeat  time.Duration
-	beatReset  chan struct{} // the hub set another heartbeat interval
-	lastWrite  time.Time
-	pipes      *pipes
-	sendHook   func(map[string]any) bool // tests: stands in for the link
+	// what this link's TLS handshake settled on (TLSInfo), sent in hello
+	linkTLS   map[string]any
+	heartbeat time.Duration
+	beatReset chan struct{} // the hub set another heartbeat interval
+	lastWrite time.Time
+	pipes     *pipes
+	sendHook  func(map[string]any) bool // tests: stands in for the link
 }
 
 type bundleAnswer struct {
@@ -231,7 +233,7 @@ func (a *Agent) hello() map[string]any {
 	sha, _ := CertificateInfo(a.Cfg.StateDir)
 	return map[string]any{"t": "hello", "version": Version, "protocol": protocol.Protocol, "hostname": hostname,
 		"root": a.Runner.Root(), "allow": a.Cfg.AllowList(), "jobs": jobs.Names(), "facts": host.Facts(),
-		"buffered": a.spool.Len(), "certs": true, "cert_sha256": sha, "ssh_users": a.sshUsers()}
+		"buffered": a.spool.Len(), "certs": true, "cert_sha256": sha, "ssh_users": a.sshUsers(), "tls": a.linkTLS}
 }
 
 func (a *Agent) sshUsers() []string {
@@ -266,6 +268,7 @@ func (a *Agent) link() error {
 		return err
 	}
 	c.SetReadLimit(protocol.MaxMessage)
+	a.linkTLS = TLSInfo(resp.TLS)
 	a.mu.Lock()
 	a.conn = c
 	a.mu.Unlock()
@@ -297,6 +300,9 @@ func (a *Agent) link() error {
 				code := int(ce.Code)
 				if code == protocol.CloseCert {
 					return fmt.Errorf("the hub wants a valid client certificate: %s", ce.Reason)
+				}
+				if code == protocol.ClosePQ {
+					return fmt.Errorf("the hub wants post-quantum key exchange (agent.conf pq, or the proxy in front of the hub): %s", ce.Reason)
 				}
 				if protocol.Fatal(code) {
 					return &Refused{fmt.Sprintf("the hub closed the link for good (%d: %s)", code, ce.Reason)}

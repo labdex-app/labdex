@@ -30,6 +30,7 @@ CLOSE_REFUSED = 4401    # unknown or revoked key
 CLOSE_ROOT = 4403       # runs as root, and the host isn't allowed a root agent
 CLOSE_PROTOCOL = 4426   # one side has to be updated
 CLOSE_CERT = 4495       # no client certificate, or the wrong one: try again later (a proxy may be fixed)
+CLOSE_PQ = 4496         # the link's key exchange isn't post-quantum and the hub requires it: try again later
 FATAL_CLOSES = {CLOSE_REFUSED, CLOSE_ROOT, CLOSE_PROTOCOL}
 
 # Every job type there is. Nothing else runs, and there is no way to pass a shell command.
@@ -67,10 +68,17 @@ def capabilities_for(job_type: str, params: dict) -> set[str]:
     return need
 
 
+# Signature algorithms a job may name in "alg". Only Ed25519 today; the field is there so a
+# post-quantum one (ML-DSA) can be added without a protocol break. A job without "alg" (an older
+# hub) is Ed25519. The agent checks with the key it pinned at enrolment, so naming another
+# algorithm can't make it accept a signature from any other key.
+SIG_ALGS = ("ed25519",)
+
+
 def sign(private_key, envelope: dict) -> dict:
     """The hub side: the job message for one envelope (cryptography Ed25519PrivateKey)."""
     text = json.dumps(envelope, separators=(",", ":"), sort_keys=True)
-    return {"t": "job", "job": text, "sig": b64(private_key.sign(text.encode()))}
+    return {"t": "job", "alg": "ed25519", "job": text, "sig": b64(private_key.sign(text.encode()))}
 
 
 def verify(public_key_b64: str, message: dict, agent_id: str, now: float | None = None) -> dict:
@@ -81,6 +89,8 @@ def verify(public_key_b64: str, message: dict, agent_id: str, now: float | None 
     text, sig = message.get("job"), message.get("sig")
     if not isinstance(text, str) or not isinstance(sig, str):
         raise BadJob("not a signed job")
+    if message.get("alg", "ed25519") not in SIG_ALGS:
+        raise BadJob("unknown signature algorithm")
     try:
         Ed25519PublicKey.from_public_bytes(unb64(public_key_b64)).verify(unb64(sig), text.encode())
     except (InvalidSignature, ValueError) as e:

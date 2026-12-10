@@ -7,6 +7,9 @@ carries the run's SSH connections (agent_pipes.py). Design: docs/develop/design/
   valid for the run (at most an hour) and only from ``127.0.0.1``/``::1``, so it works only through
   that host's agent. No extensions: no PTY, no forwarding. Both are removed with the run's folder.
 - **Host keys** are pinned from the agent's facts (``ssh_host_keys``), never trusted on first use.
+- **Key exchange:** with ``LABDEX_AGENT_PQ=required`` the SSH inside the pipe may use only
+  post-quantum hybrid key exchange and AES-256-GCM, like the link around it; otherwise OpenSSH's
+  defaults (post-quantum hybrid first since OpenSSH 9.0).
 - **Become** stays off unless an administrator switched it on for the host (``ansible_become``);
   the host's own sudo rules (install.sh --ansible-become) are the other half.
 """
@@ -26,6 +29,8 @@ from .models import Agent, VaultEntry, db
 CA_PATH = "labdex/ansible-ssh-ca"
 USER = "labdex-ansible"
 CERT_MINUTES = 60
+# post-quantum hybrid key exchanges, best first; only the ones this ssh knows are used
+PQ_KEX = ("mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com")
 HOST_KEY_TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa")
 
 
@@ -94,6 +99,20 @@ def certificate(ca, host: str, key_id: str, minutes: int = CERT_MINUTES) -> tupl
     return priv, cert.public_bytes() + b"\n"
 
 
+def pq_ssh_options() -> list[str]:
+    """The ssh options for LABDEX_AGENT_PQ=required: only post-quantum key exchange, AES-256-GCM.
+    An ssh that knows none of PQ_KEX can't do it, so that is an error rather than a quiet fallback."""
+    import subprocess
+    try:
+        known = set(subprocess.run(["ssh", "-Q", "kex"], capture_output=True, text=True, timeout=10).stdout.split())
+    except (OSError, subprocess.SubprocessError):
+        known = set()
+    kex = [k for k in PQ_KEX if k in known]
+    if not kex:
+        raise AnsibleAgentError("LABDEX_AGENT_PQ=required, but this ssh has no post-quantum key exchange (OpenSSH 9.0 or newer)")
+    return [f"-o KexAlgorithms={','.join(kex)}", "-o Ciphers=aes256-gcm@openssh.com"]
+
+
 # ----------------------------------------------------------------------------- which hosts
 def through_agent(names) -> dict[str, Agent]:
     """The hosts of a run that go through their agent: a linked agent that runs ansible.session,
@@ -145,6 +164,7 @@ def attach(inv: dict, run_dir: Path, by: str = "ansible", log=None):
         usable[host] = a
     if not usable:
         return None
+    pq = pq_ssh_options() if agents.pq_mode() == "required" else []
     (pipe_dir / "known_hosts").write_text("\n".join(known) + "\n")
     run = agent_pipes.Run(current_app._get_current_object(), pipe_dir, {h: a.id for h, a in usable.items()}, by=by)
     key_id = f"{run.session}/{by}"
@@ -172,6 +192,7 @@ def attach(inv: dict, run_dir: Path, by: str = "ansible", log=None):
                 f"-o CertificateFile={keyfile}-cert.pub",
                 "-o IdentitiesOnly=yes",
                 "-o ForwardAgent=no",
+                *pq,
             ]),
         }
         if not a.ansible_become:

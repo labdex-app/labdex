@@ -26,6 +26,7 @@ const (
 	CloseRoot     = 4403 // runs as root, and the host isn't allowed a root agent
 	CloseProtocol = 4426 // one side has to be updated
 	CloseCert     = 4495 // no client certificate, or the wrong one: try again later
+	ClosePQ       = 4496 // the link's key exchange isn't post-quantum and the hub requires it: try again later
 )
 
 // Fatal reports whether a close code means: stop for good, don't reconnect.
@@ -149,6 +150,11 @@ func Verify(publicKeyB64 string, message map[string]any, agentID string, now tim
 	sig, ok2 := message["sig"].(string)
 	if !ok1 || !ok2 {
 		return nil, Bad("not a signed job")
+	}
+	// alg names the signature algorithm; none (an older hub) is Ed25519. Only Ed25519 so far:
+	// the field lets ML-DSA come without a protocol break. The pinned key decides, not the field.
+	if alg, ok := message["alg"]; ok && alg != "ed25519" {
+		return nil, Bad("unknown signature algorithm")
 	}
 	pub, err := base64.StdEncoding.Strict().DecodeString(publicKeyB64)
 	if err != nil || len(pub) != ed25519.PublicKeySize {

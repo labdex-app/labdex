@@ -67,6 +67,7 @@ def create_app(config: dict | None = None) -> Flask:
         # host agents' client certificates (agent_pki.py): off | optional | required, and the header a
         # trusted reverse proxy passes the certificate in
         LABDEX_AGENT_MTLS=(os.environ.get("LABDEX_AGENT_MTLS", "optional").strip().lower() or "optional"),
+        LABDEX_AGENT_PQ=(os.environ.get("LABDEX_AGENT_PQ", "prefer").strip().lower() or "prefer"),
         LABDEX_AGENT_CERT_HEADER=os.environ.get("LABDEX_AGENT_CERT_HEADER", "").strip(),
         # the Go agent's binaries (labdex-agent-linux-<arch>); the image builds them into labdex/agent/bin
         LABDEX_AGENT_BIN_DIR=os.environ.get("LABDEX_AGENT_BIN_DIR", "").strip(),

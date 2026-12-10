@@ -966,3 +966,79 @@ def test_metrics_history_every_five_minutes_for_48_hours(hub):
     page = hub["admin"].get(f"/api/hosts/{DNS}/agent").get_json()
     assert len(page["history"]) == len(h)
     assert len(hub["admin"].get(f"/api/hosts/{DNS}").get_json()["usage_history"]) == len(h)
+
+
+# ----------------------------------------------------------------------------- post-quantum key exchange
+def test_hello_tls_is_kept_short_and_shown(app):
+    assert agents.link_tls(None) == {}
+    t = agents.link_tls({"version": "TLS 1.3", "group": "X25519MLKEM768", "cipher": "TLS_AES_256_GCM_SHA384", "pq": True, "x": 1})
+    assert t == {"version": "TLS 1.3", "group": "X25519MLKEM768", "cipher": "TLS_AES_256_GCM_SHA384", "pq": True}
+    assert agents.link_tls({"group": "x" * 500, "pq": "yes"})["pq"] is None
+    assert len(agents.link_tls({"group": "x" * 500})["group"]) == 64
+
+
+def test_pq_required_refuses_a_classical_link(app):
+    a = Agent(id="1a2b3c4d", host=DNS, key_hash="")
+    app.config["LABDEX_AGENT_PQ"] = "prefer"
+    a.link_tls = {"version": "TLS 1.3", "group": "X25519", "cipher": "TLS_AES_128_GCM_SHA256", "pq": False}
+    assert agents.pq_problem(a) == ""
+    app.config["LABDEX_AGENT_PQ"] = "required"
+    assert "X25519 isn't post-quantum" in agents.pq_problem(a)
+    a.link_tls = {}
+    assert "didn't say" in agents.pq_problem(a)
+    a.link_tls = {"version": "TLS 1.3", "group": "", "cipher": "TLS_AES_256_GCM_SHA384", "pq": None}
+    assert "Go agent" in agents.pq_problem(a)
+    a.link_tls = {"version": "TLS 1.3", "group": "SecP384r1MLKEM1024", "cipher": "TLS_AES_256_GCM_SHA384", "pq": True}
+    assert agents.pq_problem(a) == ""
+    app.config["LABDEX_AGENT_PQ"] = "requierd"  # a typo is the strict reading
+    a.link_tls = {}
+    assert agents.pq_problem(a)
+
+
+def test_pq_required_closes_the_link(hub):
+    from flask import current_app
+    cfg, creds = enrol(hub)
+    current_app.config["LABDEX_AGENT_PQ"] = "required"
+    logs = []
+    agent, th, out = start(cfg, creds, logs=logs)
+    try:
+        # the test hub has no TLS at all, so the agent can't report post-quantum key exchange
+        wait(lambda: any("post-quantum" in str(m) for m in logs))
+        assert not agents.linked(db.session.get(Agent, creds["agent_id"]))
+    finally:
+        agent.stop()
+        current_app.config["LABDEX_AGENT_PQ"] = "prefer"
+
+
+def test_python_agent_pq_config(tmp_path):
+    p = tmp_path / "agent.conf"
+    p.write_text("[agent]\nurl = https://hub.example.com\n")
+    cfg = core.Config(str(p))
+    assert cfg.pq == "prefer"
+    ctx = cfg.ssl_context()
+    import ssl
+    assert ctx.minimum_version == ssl.TLSVersion.TLSv1_3
+    p.write_text("[agent]\npq = sometimes\n")
+    with pytest.raises(SystemExit, match="pq must be"):
+        core.Config(str(p))
+    p.write_text("[agent]\npq = require\n")
+    cfg = core.Config(str(p))
+    if not hasattr(ssl.SSLContext, "set_groups"):
+        with pytest.raises(SystemExit, match="Python 3.15"):
+            cfg.ssl_context()
+    assert core.tls_info(None) == {}
+
+
+def test_agent_ca_is_p384(app, tmp_path):
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from labdex import agent_pki
+    app.config["LABDEX_DATA_DIR"] = str(tmp_path)
+    app.extensions["labdex"].pop("agent_ca", None)
+    key, cert = agent_pki.ca()
+    assert isinstance(key.curve, ec.SECP384R1) and cert.signature_hash_algorithm.name == "sha384"
+    from cryptography import x509
+    _, csr = core.new_request()  # the Python agent's own request: P-384 now
+    leaf = x509.load_pem_x509_certificate(agent_pki.issue(csr, "1a2b3c4d")[0].encode())
+    assert isinstance(leaf.public_key().curve, ec.SECP384R1) and leaf.signature_hash_algorithm.name == "sha384"
+    app.extensions["labdex"].pop("agent_ca", None)

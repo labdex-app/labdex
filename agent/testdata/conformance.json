@@ -485,6 +485,7 @@
      "v": 1
     },
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "tMFGSCeQ4M42I/gAHGLxHO0cNfQwx93aiQM/10kDnY0JEmIHtRwEi/NqwAu3wFI2IEer3bVXg7YajxvpaqQ1Aw==",
      "t": "job"
@@ -506,6 +507,7 @@
      "v": 1
     },
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600.25,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000.5,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "Rq/vw6IMtRA+5Qe+opibUndSR+YizkA4zPkiLudeqHJUcVUjAMlPQF766rFvhvm+e9tR6DtP0E/OkJ4W6dMXBQ==",
      "t": "job"
@@ -527,6 +529,7 @@
      "v": 1
     },
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"reboot\":true},\"type\":\"patch.apply\",\"v\":1}",
      "sig": "90ygvAt4rphgwB/Q3kIdt8hyMq0SOJGBOeERbCshZzNSdvRQF+zUzMeirKO3myuxR7Dxd5oNkmdfkNiojSLdCA==",
      "t": "job"
@@ -548,6 +551,7 @@
      "v": 1
     },
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000299,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "fckx/waVlDm4+3EUy5e8LVn77hbwyEDB4pJTXUck2fhTG+JMNMxc4z+RKQPHjOMnhv6orwKSCBBpHHTsJOYSBA==",
      "t": "job"
@@ -569,11 +573,33 @@
      "v": 1
     },
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1763999701,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "Sb6dq7GWBct0INCLQRQvxOwCcQL6NGQEPMqq3D+5BvhoWKQW5culzklPL0G8c5v924o7Y5ZHt3fIYvgMFo8LDg==",
      "t": "job"
     },
     "name": "valid, expired within the skew"
+   },
+   {
+    "envelope": {
+     "agent": "1a2b3c4d",
+     "by": "admin",
+     "expires": 1764000600,
+     "host": "srv-vm-dns-01",
+     "id": "11111111-2222-3333-4444-555555555555",
+     "issued": 1764000000,
+     "params": {
+      "echo": "hi"
+     },
+     "type": "ping",
+     "v": 1
+    },
+    "message": {
+     "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
+     "sig": "tMFGSCeQ4M42I/gAHGLxHO0cNfQwx93aiQM/10kDnY0JEmIHtRwEi/NqwAu3wFI2IEer3bVXg7YajxvpaqQ1Aw==",
+     "t": "job"
+    },
+    "name": "valid without alg (an older hub)"
    },
    {
     "error": "not a signed job",
@@ -582,6 +608,26 @@
      "t": "job"
     },
     "name": "not a signed job: no sig"
+   },
+   {
+    "error": "unknown signature algorithm",
+    "message": {
+     "alg": "ml-dsa-87",
+     "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
+     "sig": "tMFGSCeQ4M42I/gAHGLxHO0cNfQwx93aiQM/10kDnY0JEmIHtRwEi/NqwAu3wFI2IEer3bVXg7YajxvpaqQ1Aw==",
+     "t": "job"
+    },
+    "name": "unknown signature algorithm"
+   },
+   {
+    "error": "unknown signature algorithm",
+    "message": {
+     "alg": 1,
+     "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
+     "sig": "tMFGSCeQ4M42I/gAHGLxHO0cNfQwx93aiQM/10kDnY0JEmIHtRwEi/NqwAu3wFI2IEer3bVXg7YajxvpaqQ1Aw==",
+     "t": "job"
+    },
+    "name": "alg not text"
    },
    {
     "error": "not a signed job",
@@ -597,6 +643,7 @@
    {
     "error": "bad signature",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "UlhBBL2Ugy6r2bq/NVYxf7JzZlEq96DyRyaXbb1dSKdmeo0NUqEs3gYcqtGnw897kZGbq+xCqnZnGi5N19YpDQ==",
      "t": "job"
@@ -624,6 +671,7 @@
    {
     "error": "unknown job format",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":2}",
      "sig": "OJHR37/z15yjcDTnwmzNvOrgoWfchEfneLNdT1kZjCWF1x4IAq5P2D13lUUmnqBpQVMDvNvS4aVkwo/CxrTnBQ==",
      "t": "job"
@@ -642,6 +690,7 @@
    {
     "error": "addressed to another agent",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"ffffffff\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "S/dkv0Mkcp7nwl0q5uhddZ+NVoNVOkHMDLtFs6ob5q/3NDA4jkMJ4cCzPHxH8FuBgktTlMHDRjJc/+gu7r4UCA==",
      "t": "job"
@@ -651,6 +700,7 @@
    {
     "error": "job without times",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "TvcDhQAo/lTDos/tb/L+PFd94cPDeAmcCXF4aZDrJtN0UvPORSMo8UfC+FE/kr3gkAAhzxOfiog6pJwwId92Bw==",
      "t": "job"
@@ -660,6 +710,7 @@
    {
     "error": "job without times",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":\"soon\",\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "W9WrxvG++XObLHEPbbp9JNB/Bkr16EfwDDQ7Vsn7JfDMPRxIwx0x/feyPdStaSxiOSbY13nSl/9TOeZwqSB4DA==",
      "t": "job"
@@ -669,6 +720,7 @@
    {
     "error": "issued in the future: check the clocks",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000301,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "QoT6/zZ23vmtfqEULS4s7uwt6teA0qiCQnSSgjw0HM0joDfKUQfM/ahs/QHiGPEV/ZuhgIeMGV3PuAG2jOUDBQ==",
      "t": "job"
@@ -678,6 +730,7 @@
    {
     "error": "expired",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1763999699,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "H8iWijbvCijyCHyQmhTXouJk4je+rN6gI37OAo4MRrNCGIjvob1XOq5tS1o/B3ePMcEOsH0JLAhOdROsvKTDCQ==",
      "t": "job"
@@ -687,6 +740,7 @@
    {
     "error": "unknown job type 'shell'",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"shell\",\"v\":1}",
      "sig": "WtkH2ePAhPKGXmqc5/ekjF1yvFbpLPbGbCZnyvyHm5q1BTV7cJ8okq9VF9gjsDBEUHOJPtSc7NTNfix8IfJGBA==",
      "t": "job"
@@ -696,6 +750,7 @@
    {
     "error": "unknown job type None",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"v\":1}",
      "sig": "gRweiWzXWk1WpYIa/nh95ijjlxREKt5vV9QX8eQyahMeSxWX2kVfG3Ut9ZgVKT1xvT2eoIG3CHTSLkzzc0fzCw==",
      "t": "job"
@@ -705,6 +760,7 @@
    {
     "error": "job without id or params",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":\"11111111-2222-3333-4444-555555555555\",\"issued\":1764000000,\"params\":[\"x\"],\"type\":\"ping\",\"v\":1}",
      "sig": "iI98J1zOEIs4L5uDDsXaeO1js0nElo4yjuDCaPNIXJ+VPfr7N0gvCZXVIfxp91aZDV67/IBj5dnAflGoAA9wCA==",
      "t": "job"
@@ -714,6 +770,7 @@
    {
     "error": "job without id or params",
     "message": {
+     "alg": "ed25519",
      "job": "{\"agent\":\"1a2b3c4d\",\"by\":\"admin\",\"expires\":1764000600,\"host\":\"srv-vm-dns-01\",\"id\":7,\"issued\":1764000000,\"params\":{\"echo\":\"hi\"},\"type\":\"ping\",\"v\":1}",
      "sig": "tDO0/j/lIUnvl3DPpl3HkBvAHq3g5FkyybXTDulp9e3xl+d5StxsdVAibiaIDvxR/zv5o3aa8pWKd+uit6DkAg==",
      "t": "job"

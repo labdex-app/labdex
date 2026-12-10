@@ -104,5 +104,6 @@ nav:
       - Agent protocol: develop/agent-protocol.md
       - "Design: Ansible through the agent": develop/design/ansible-through-the-agent.md
       - "Design: SSH certificates (later)": develop/design/ssh-certificates.md
+      - "Design: post-quantum cryptography": develop/design/post-quantum.md
       - Contributing: develop/contributing.md
   - Changelog: changelog.md
