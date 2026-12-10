@@ -26,6 +26,12 @@
   - An enrolment token can't be used twice by two requests at the same moment.
   - Docs: for Ansible through the agent, the host's sudo rule is the gate for become.
 
+- **Rename a site.** A site's code can change now (Settings › Sites, or `PUT /api/sites/<code>`
+  with a new `code`). Its hosts, networks and integrations move along, and so do `site:` scopes
+  in role bindings and integration selectors. A git file at the default path
+  (`labdex/<old>.yaml`) moves to `labdex/<new>.yaml` and its sync starts over there; the old
+  file stays in the repository until you delete it. A webhook URL contains the code: update it
+  on the git side.
 - **Post-quantum agent link.** The agent link is TLS 1.3 only, and the Go agent now also offers
   `SecP384r1MLKEM1024` (its `go.mod` moved to Go 1.27, which also brings pure `MLKEM1024`).
   `pq` in `agent.conf` is `prefer` (default), `require` (ML-KEM or no link) or `cnsa` (pure

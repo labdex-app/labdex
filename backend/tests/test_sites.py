@@ -37,7 +37,8 @@ def test_create_validate_delete(admin):
     assert admin.post("/api/sites", json={"code": "home"}).status_code == 422
     add_public(admin)
     assert admin.put("/api/sites/public", json={"name": "Cloud", "colour": "#7c3aed"}).status_code == 200
-    assert admin.put("/api/sites/public", json={"code": "other"}).status_code == 422       # codes don't change
+    assert admin.put("/api/sites/public", json={"code": "home"}).status_code == 422        # taken
+    assert admin.put("/api/sites/public", json={"code": "Bad Code"}).status_code == 422
     assert admin.delete("/api/sites/public").status_code == 409                          # still has hosts
     assert admin.delete("/api/hosts/srv-vm-oak-01").status_code in (200, 204)
     assert admin.delete("/api/networks/contabo").status_code in (200, 204)
@@ -123,6 +124,33 @@ def test_site_scopes_in_roles(admin, make_user):
     assert [h["name"] for h in pub.get("/api/hosts").get_json()] == ["srv-vm-oak-01"]
     r = admin.put("/api/integrations/backup", json={"selectors": ["site:public"]})
     assert r.status_code in (200, 404)
+
+
+def test_rename_site(admin, make_user):
+    add_public(admin)
+    pub = make_user("pub", role="viewer", scopes=["site:public"])
+    integ = Integration(plugin_id="exports", name="pub-exports", site="public", selectors=["site:public", "tag:x"])
+    db.session.add(integ)
+    db.session.commit()
+    r = admin.put("/api/sites/public", json={"code": "canopy", "name": "Public",
+                                              "git": {"url": "https://git.example.com/lab/infra.git", "path": "labdex/public.yaml"}})
+    assert r.status_code == 200, r.get_json()
+    assert [s["code"] for s in r.get_json()["sites"]] == ["home", "canopy"]
+    s = db.session.get(sites.Site, "canopy")
+    assert s.name == "Canopy" and s.git["path"] == "labdex/canopy.yaml" and db.session.get(sites.Site, "public") is None
+    assert db.session.scalar(db.select(Host.site).where(Host.name == "srv-vm-oak-01")) == "canopy"
+    assert db.session.scalar(db.select(Network.site).where(Network.name == "contabo")) == "canopy"
+    db.session.refresh(integ)
+    assert integ.site == "canopy" and integ.selectors == ["site:canopy", "tag:x"]
+    assert [h["name"] for h in pub.get("/api/hosts").get_json()] == ["srv-vm-oak-01"]   # the scope followed
+    assert inventory.export_dict(site="canopy")["site"] == "canopy"
+    # a name of its own stays; a file somewhere else stays where it is
+    admin.put("/api/sites/canopy", json={"name": "Contabo", "git": {"url": "https://git.example.com/lab/infra.git", "path": "inv/oak.yaml"}})
+    r = admin.put("/api/sites/canopy", json={"code": "crown", "name": "Contabo",
+                                             "git": {"url": "https://git.example.com/lab/infra.git", "path": "inv/oak.yaml"}})
+    assert r.status_code == 200, r.get_json()
+    s = db.session.get(sites.Site, "crown")
+    assert s.name == "Contabo" and s.git["path"] == "inv/oak.yaml"
 
 
 def test_yaml_round_trip_and_site_files(admin):

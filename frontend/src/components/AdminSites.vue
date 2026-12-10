@@ -142,8 +142,8 @@ const hookUrl = (s) => `${location.origin}${s.git.hook_url}`
     <Modal v-if="open" :title="form._orig ? `Edit site ${form._orig}` : 'New site'" :busy="busy" @close="open = false">
       <form id="site-form" class="fstack" @submit.prevent="save">
         <div class="grid2">
-          <Field label="Code" :error="errors.code" :hint="form._orig ? 'A site keeps its code' : 'Lowercase, used in selectors (site:public) and file names'">
-            <input v-model="form.code" class="mono" placeholder="public" :disabled="!!form._orig" required></Field>
+          <Field label="Code" :error="errors.code" :hint="form._orig && cleanCode(form.code) !== form._orig ? `Renames ${form._orig}: its hosts, networks, integrations and site: scopes move along, and a git file at labdex/${form._orig}.yaml moves to labdex/${cleanCode(form.code)}.yaml` : 'Lowercase, used in selectors (site:public) and file names'">
+            <input v-model="form.code" class="mono" placeholder="public" required></Field>
           <Field label="Name" :error="errors.name"><input v-model.trim="form.name" placeholder="Public"></Field>
         </div>
         <Field label="Colour" :error="errors.colour"><ColourPicker v-model="form.colour" /></Field>

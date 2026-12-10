@@ -102,7 +102,10 @@ def save(data: dict, existing: Site | None = None) -> Site:
     errors = []
     code = str(data.get("code") or (existing.code if existing else "")).strip().lower()
     if existing is not None and code != existing.code:
-        errors.append({"field": "code", "message": "a site's code can't change; make a new site and move hosts there"})
+        if not SITE_RE.match(code):
+            errors.append({"field": "code", "message": "lowercase letters, digits and dashes, starting with a letter (max 32)"})
+        elif exists(code):
+            errors.append({"field": "code", "message": f"site '{code}' already exists"})
     elif existing is None:
         if not SITE_RE.match(code):
             errors.append({"field": "code", "message": "lowercase letters, digits and dashes, starting with a letter (max 32)"})
@@ -113,6 +116,14 @@ def save(data: dict, existing: Site | None = None) -> Site:
         errors.append({"field": "colour", "message": "#rrggbb, or empty"})
     if errors:
         raise ValidationError(errors)
+    if existing is not None and code != existing.code:
+        was = existing.code
+        existing = rename(existing, code)
+        g = data.get("git")
+        if isinstance(g, dict) and g.get("path") == f"labdex/{was}.yaml":
+            data = {**data, "git": {**g, "path": f"labdex/{code}.yaml"}}
+        if str(data.get("name") or "").strip() == was.capitalize():  # the old code's default name follows too
+            data = {**data, "name": ""}
     s = existing or Site(code=code, position=(db.session.scalar(db.select(db.func.max(Site.position))) or 0) + 1)
     s.name = str(data.get("name") or "").strip()[:64] or code.capitalize()
     s.description = str(data.get("description") or "")
@@ -128,6 +139,35 @@ def save(data: dict, existing: Site | None = None) -> Site:
         db.session.add(s)
     db.session.flush()
     return s
+
+
+def rename(s: Site, code: str) -> Site:
+    """Give a site a new code. Its hosts, networks, integrations and the site: scopes of role
+    bindings move along (also in integration selectors); a git file at the default path (labdex/<code>.yaml) follows the code,
+    and its sync starts over there. The code is the primary key, so the site row is replaced."""
+    from .models import RoleBinding
+    old = s.code
+    git = dict(s.git) if s.git else None
+    moved = git is not None and git.get("path") == f"labdex/{old}.yaml"
+    if moved:
+        git["path"] = f"labdex/{code}.yaml"
+    new = Site(code=code, name=code.capitalize() if (s.name or old.capitalize()) == old.capitalize() else s.name,
+               description=s.description, colour=s.colour, position=s.position, git=git,
+               git_state=None if moved else s.git_state)
+    db.session.add(new)
+    db.session.flush()
+    for model in (Host, Network, Integration):
+        db.session.execute(db.update(model).where(model.site == old).values(site=code))
+    # site: scopes in role bindings and integration selectors (same syntax)
+    for row, attr in [(rb, "scopes") for rb in db.session.scalars(db.select(RoleBinding))] + \
+                     [(i, "selectors") for i in db.session.scalars(db.select(Integration))]:
+        cur = list(getattr(row, attr) or [])
+        upd = [f"site:{code}" if sc == f"site:{old}" else sc for sc in cur]
+        if upd != cur:
+            setattr(row, attr, upd)
+    db.session.delete(s)
+    db.session.flush()
+    return new
 
 
 def delete(s: Site) -> None:
