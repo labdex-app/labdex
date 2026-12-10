@@ -7742,6 +7742,13 @@
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Fix:</strong> the sidebar follows the site switcher. With a site picked, <em>Hosts</em> and <em>Networks</em> show
+  that site's numbers instead of every site's, and the <em>Changes</em> badge counts that site's plans
+  waiting for review (plus those of integrations without a site). <code>/api/meta</code> has
+  <code>site_counts</code>, and the <code>pending</code> event carries <code>sites</code>.</li>
+<li><strong>Fix:</strong> <em>Changes</em> could show a badge with nothing under <em>Open</em>: the page only looked at the 100
+  newest jobs, so scheduled runs pushed older plans out of it. It now asks for plans only, and for
+  every open plan. <code>/api/jobs</code> takes <code>mode=</code> and several statuses (<code>status=planned,approved</code>).</li>
 <li><strong>Fix:</strong> a scheduled plugin action ran on every scheduler tick (about every 30 seconds) once it
   had run twice, because its last run time was never saved. It now runs once per interval again.
   Instances with scheduled actions may hold many old job rows from it.</li>
