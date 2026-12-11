@@ -285,6 +285,8 @@ class Host(db.Model):
     model: Mapped[str] = mapped_column(String(100), default="")
     icon: Mapped[str] = mapped_column(String(32), default="")  # '' = from the name's type part
     colour: Mapped[str] = mapped_column(String(7), default="")  # '#rrggbb' on the map; '' = the zone's
+    prompt_label: Mapped[str] = mapped_column(String(120), default="")  # '' = the prompt_label setting
+    prompt_colour: Mapped[str] = mapped_column(String(7), default="")  # an ANSI name or '#rrggbb'; '' = the zone's
     # the host's own firewall rules: [{direction: in|out, peer: zone/area/network/alias/CIDR/any, ports: [...], description}]
     rules: Mapped[list] = mapped_column(JSONList, default=list)
     runs_on_id: Mapped[int | None] = mapped_column(ForeignKey("host.id", ondelete="SET NULL"))

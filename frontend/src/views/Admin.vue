@@ -464,6 +464,9 @@ const me = computed(() => state.auth.user.username)
           <Field label="Hostname patterns" :error="errors.hostname_patterns" hint="One per line; the linter warns about other names. Tokens: {category} {type} {role} {name} {nn}">
             <textarea v-model="settings.hostname_patterns" rows="2" class="mono" placeholder="{category}-{type}-{role}-{nn}"></textarea>
           </Field>
+          <Field label="Prompt label" :error="errors.prompt_label" hint="The label in each host's shell prompt; a host can set its own. Tokens: {name} {fun} {site} {site_name} {zone} {area} {segment} {cluster}; {cluster|zone} takes the first that is set">
+            <input v-model.trim="settings.prompt_label" type="text" class="mono" placeholder="{name} · {zone}">
+          </Field>
           <Field label="DMZ area code" :error="errors.dmz_area" hint="Hosts here count as internet-facing (red prompt)">
             <input v-model.trim="settings.dmz_area" type="text" class="mono">
           </Field>

@@ -44,6 +44,22 @@ each becomes a DNS CNAME and the first shows in the login banner and prompt. Poo
 fun names ship with labdex; paste your own and tie them to a category or zone, and
 labdex suggests unused ones.
 
+## Shell prompt
+
+The Ansible inventory gives every host a prompt: `labdex_ps1` (a bash `PS1`),
+`labdex_prompt_label` and `labdex_prompt_colour`. It reads `user@<fun name> [<label>]`, in
+the zone's colour. Settings → General → **Prompt label** sets the label for every host; the
+default `{name} · {zone}` shows `[srv-vm-dns-01 · DC_TC]`. Tokens: `{name}`, `{fun}`,
+`{site}`, `{site_name}`, `{zone}`, `{area}`, `{segment}` and `{cluster}` (the `<name>` of a
+host's `kube.cluster.<name>` feature). `{area}` and `{segment}` are lower case: in zone `IOT_CAM`
+they are `iot` and `cam`, so `{site}/{area}/{segment}` shows `[home/iot/cam]`; `{segment}` is
+empty in an area's default zone. `{cluster|zone}` takes the first that is set, so
+`{site}/{cluster|zone}` shows `[public/oak]` on cluster nodes and `[home/DC_TC]` elsewhere.
+
+A host can set its own **prompt label** and **prompt colour** on its page. The colour is a
+terminal colour name (`magenta`, `green`, `yellow`, `blue`, `cyan`, `white`, `red`) or a
+`#rrggbb`, which becomes the nearest of them.
+
 ## Firewall aliases
 
 labdex generates aliases per network, zone, area and host, and you add your own groups
