@@ -8,7 +8,7 @@ from __future__ import annotations
 import yaml
 from flask import g, jsonify
 
-from .. import audit, composefiles, rbac
+from .. import audit, composefiles, rbac, sites
 from ..models import Integration, Job, db
 from . import body, bp, err
 
@@ -58,7 +58,7 @@ def _row(integ: Integration, s: dict, error: str = "") -> dict:
 
 
 def _integrations():
-    for integ in db.session.scalars(db.select(Integration).where(Integration.plugin_id == PLUGIN).order_by(Integration.name)):
+    for integ in db.session.scalars(sites.integrations(db.select(Integration).where(Integration.plugin_id == PLUGIN).order_by(Integration.name))):
         if g.principal.can("integration", "view", _facts(integ.name)):
             yield integ
 

@@ -7,9 +7,9 @@ import ZoneChip from '../components/ZoneChip.vue'
 import { useQuery } from '../query'
 import Pager from '../components/Pager.vue'
 import { usePaged } from '../paged'
-import { toast, zoneLong } from '../store'
+import { siteApi, toast, zoneLong } from '../store'
 
-const query = useQuery('/api/services', { onError: (e) => toast(e.message, 'error') })
+const query = useQuery(() => siteApi('/api/services'), { onError: (e) => toast(e.message, 'error') })
 const services = computed(() => query.data.value || [])
 const q = ref('')
 const status = ref('')

@@ -9,12 +9,12 @@ import FilterSelect from '../components/FilterSelect.vue'
 import PatchState from '../components/PatchState.vue'
 import ZoneChip from '../components/ZoneChip.vue'
 import { useQuery } from '../query'
-import { ago, stamp, toast } from '../store'
+import { ago, siteApi, stamp, toast } from '../store'
 import Pager from '../components/Pager.vue'
 import { usePaged } from '../paged'
 
-const site = ref('')
-const query = useQuery(() => `/api/patches${site.value ? `?site=${encodeURIComponent(site.value)}` : ''}`, { onError: (e) => toast(e.message, 'error') })
+// the site comes from the address (/sites/home/patches), like every page that shows one site
+const query = useQuery(() => siteApi('/api/patches'), { onError: (e) => toast(e.message, 'error') })
 const data = computed(() => query.data.value || { hosts: [], counts: {}, sites: [], stale_days: 3 })
 const q = ref('')
 const state = ref('')
@@ -32,7 +32,7 @@ const rows = computed(() => {
       (!n || [h.name, h.fun, h.os, h.kernel, h.zone].join(' ').toLowerCase().includes(n)))
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.security - a.security || b.pending - a.pending || a.name.localeCompare(b.name))
 })
-const { page, rows: paged } = usePaged(rows, { resetOn: [q, site, state] })
+const { page, rows: paged } = usePaged(rows, { resetOn: [q, state] })
 const reported = computed(() => data.value.hosts.filter((h) => h.state !== 'unknown').length)
 // hosts have no side panel: their packages are on the host page's Updates tab
 const openHost = (name) => router.push(`/hosts/${encodeURIComponent(name)}?tab=updates`)
@@ -53,7 +53,6 @@ const BAR = { err: 'var(--err)', warn: 'var(--warn)', ok: 'var(--ok)', '': 'var(
       <h1>Updates</h1>
       <span class="h-tag">{{ reported }}/{{ data.hosts.length }} report</span>
       <span class="grow"></span>
-      <FilterSelect v-if="data.sites.length > 1" :model-value="site" label="Site" :options="data.sites" @update:model-value="(v) => (site = v || '')" />
       <input v-model="q" type="search" placeholder="Search hosts, OS, kernel" aria-label="Search hosts">
     </div>
 

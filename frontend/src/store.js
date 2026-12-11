@@ -37,6 +37,30 @@ export function setSite(code) {
   try { localStorage.setItem('labdex-site', state.site) } catch { /* */ }
 }
 
+// Pages that show one site under /sites/<code>/…, like a tenant; without the prefix they show every
+// site. Everything else (a host, settings, zones, features) is the same for every site.
+export const SITED = ['/', '/lint', '/discovery', '/hosts', '/networks', '/services', '/topology', '/aliases', '/dns',
+  '/patches', '/agents', '/workloads', '/changes', '/history']
+// the API answers the same way: /api/sites/<code>/hosts (backend/labdex/sites.py SITE_PATHS)
+const SITE_API = new Set(['agents', 'aliases', 'dashboard', 'discovery', 'dns', 'history', 'hosts', 'integrations', 'jobs',
+  'lint', 'nav', 'networks', 'patches', 'search', 'services', 'topology', 'workloads'])
+
+const SITE_PREFIX = /^\/sites\/([^/]+)/
+// /sites/home/hosts → /hosts
+export const barePath = (path) => path.replace(SITE_PREFIX, '') || '/'
+// /hosts → /sites/home/hosts on a site's page; pages that aren't per site stay as they are
+export function sitePath(path, site = state.site) {
+  const bare = barePath(path)
+  if (!site || !SITED.includes(bare)) return bare
+  return `/sites/${encodeURIComponent(site)}${bare === '/' ? '' : bare}`
+}
+// /api/hosts?x=1 → /api/sites/home/hosts?x=1 while a site is picked
+export function siteApi(path, site = state.site) {
+  const m = /^\/api\/([a-z-]+)(.*)$/.exec(path)
+  if (!site || !m || !SITE_API.has(m[1])) return path
+  return `/api/sites/${encodeURIComponent(site)}/${m[1]}${m[2]}`
+}
+
 export async function refreshBar() {
   try { state.bar = await api.get('/api/statusbar') } catch { /* keep the last one */ }
 }
@@ -53,7 +77,7 @@ export async function loadMeta() {
 
 export async function refreshLint() {
   try {
-    state.lint = (await api.get('/api/lint')).summary
+    state.lint = (await api.get(siteApi('/api/lint'))).summary
   } catch {
     state.lint = null
   }

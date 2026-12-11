@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Sites in the address.** Every page that shows one site's things lives under
+  `/sites/<site>/…`, like a tenant: `/sites/public/hosts`, `/sites/home/lint`. The switcher moves
+  the page to its site's address and links keep it; `/hosts` shows every site. The Overview,
+  Inbox (checks and discovery), Services, Topology, Aliases, DNS, Updates, Agents, Workloads and
+  Activity now follow the site; before, only the sidebar counts, Hosts, Networks and Changes did.
+  The API answers the same way under `/api/sites/<site>/…` (reads; 404 for a site that doesn't
+  exist). Old `?site=` addresses move to the path; `?site=` still works on the API. The *Networks*
+  and *Updates* pages lost their own site pickers. See *Guide › Sites*.
 - **Security: agent hardening** (audit of 2026-12-10, M1, M3, M7, L1 to L3).
   - **Client certificates are sticky.** Once an agent has linked with its certificate, labdex
     refuses its links without one, in `optional` mode too, and signs a new certificate only on a

@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, enc } from '../api'
 import HostPicker from '../components/HostPicker.vue'
 import ZoneChip from '../components/ZoneChip.vue'
-import { ago, can, changed, state, toast } from '../store'
+import { ago, can, changed, siteApi, state, toast } from '../store'
 import Loading from '../components/Loading.vue'
 import Pager from '../components/Pager.vue'
 
@@ -26,9 +26,9 @@ const STATUS = { documented: ['ok', 'Documented'], undocumented: ['warn', 'Not i
 const SEV = { ok: 'info', warn: 'warning', err: 'error' }
 
 async function loadSummary() {
-  summary.value = await api.get('/api/discovery/summary')
+  summary.value = await api.get(siteApi('/api/discovery/summary'))
   if (can('integration', 'view')) {
-    const ints = await api.get('/api/integrations').catch(() => [])
+    const ints = await api.get(siteApi('/api/integrations')).catch(() => [])
     scanners.value = ints.filter((i) => i.enabled && (state.nav?.modules || []).some((m) => m.integration === i.name && m.provides.includes('discovery')))
   }
 }
@@ -43,7 +43,7 @@ async function load() {
     if (f.closed) qs.set('closed', '1')
     url = `/api/discovery/services?${qs}`
   } else url = `/api/discovery/${{ unknown: 'unknown-hosts', missing: 'missing', macs: 'macs' }[tab.value]}?${qs}`
-  try { data.value = await api.get(url) } catch (e) { toast(e.message, 'error') } finally { loading.value = false }
+  try { data.value = await api.get(siteApi(url)) } catch (e) { toast(e.message, 'error') } finally { loading.value = false }
 }
 
 onMounted(() => { loadSummary().catch((e) => toast(e.message, 'error')); load() })

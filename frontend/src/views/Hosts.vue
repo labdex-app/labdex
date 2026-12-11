@@ -17,13 +17,13 @@ import Pager from '../components/Pager.vue'
 import TagChip from '../components/TagChip.vue'
 import ZoneChip from '../components/ZoneChip.vue'
 import Usage from '../components/Usage.vue'
-import { can, changed, state, tagColour, toast } from '../store'
+import { can, changed, siteApi, state, tagColour, toast } from '../store'
 import Loading from '../components/Loading.vue'
 import { usePaged } from '../paged'
 
 const route = useRoute()
 const router = useRouter()
-const query = useQuery('/api/hosts', { onError: (e) => toast(e.message, 'error') })
+const query = useQuery(() => siteApi('/api/hosts'), { onError: (e) => toast(e.message, 'error') })
 // a click opens the host's own page; there is no side panel for hosts
 const open = (h) => router.push(`/hosts/${h.uid || h.name}`)
 const hosts = computed(() => query.data.value || [])
