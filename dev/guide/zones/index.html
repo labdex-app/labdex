@@ -590,6 +590,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shell-prompt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shell prompt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#firewall-aliases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2185,6 +2196,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shell-prompt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shell prompt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#firewall-aliases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2254,6 +2276,19 @@ stays the default.</p>
 each becomes a DNS CNAME and the first shows in the login banner and prompt. Pools of
 fun names ship with labdex; paste your own and tie them to a category or zone, and
 labdex suggests unused ones.</p>
+<h2 id="shell-prompt">Shell prompt<a class="headerlink" href="#shell-prompt" title="Permanent link">&para;</a></h2>
+<p>The Ansible inventory gives every host a prompt: <code>labdex_ps1</code> (a bash <code>PS1</code>),
+<code>labdex_prompt_label</code> and <code>labdex_prompt_colour</code>. It reads <code>user@&lt;fun name&gt; [&lt;label&gt;]</code>, in
+the zone's colour. Settings → General → <strong>Prompt label</strong> sets the label for every host; the
+default <code>{name} · {zone}</code> shows <code>[srv-vm-dns-01 · DC_TC]</code>. Tokens: <code>{name}</code>, <code>{fun}</code>,
+<code>{site}</code>, <code>{site_name}</code>, <code>{zone}</code>, <code>{area}</code>, <code>{segment}</code> and <code>{cluster}</code> (the <code>&lt;name&gt;</code> of a
+host's <code>kube.cluster.&lt;name&gt;</code> feature). <code>{area}</code> and <code>{segment}</code> are lower case: in zone <code>IOT_CAM</code>
+they are <code>iot</code> and <code>cam</code>, so <code>{site}/{area}/{segment}</code> shows <code>[home/iot/cam]</code>; <code>{segment}</code> is
+empty in an area's default zone. <code>{cluster|zone}</code> takes the first that is set, so
+<code>{site}/{cluster|zone}</code> shows <code>[public/oak]</code> on cluster nodes and <code>[home/DC_TC]</code> elsewhere.</p>
+<p>A host can set its own <strong>prompt label</strong> and <strong>prompt colour</strong> on its page. The colour is a
+terminal colour name (<code>magenta</code>, <code>green</code>, <code>yellow</code>, <code>blue</code>, <code>cyan</code>, <code>white</code>, <code>red</code>) or a
+<code>#rrggbb</code>, which becomes the nearest of them.</p>
 <h2 id="firewall-aliases">Firewall aliases<a class="headerlink" href="#firewall-aliases" title="Permanent link">&para;</a></h2>
 <p>labdex generates aliases per network, zone, area and host, and you add your own groups
 whose members reference hosts, networks, zones or other aliases:</p>
