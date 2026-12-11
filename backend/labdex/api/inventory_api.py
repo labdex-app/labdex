@@ -40,6 +40,7 @@ def meta():
     from .about_api import project_url
     m["project_url"] = project_url()  # the top bar's link to the project, and Help
     m["public_url"] = naming.get_setting("public_url").strip().rstrip("/")  # where QR codes on labels point
+    m["labterm_links"] = naming.get_setting("labterm_links") == "true"  # host pages show "Open in Labterm"
     m["permissions"] = p.summary()
     m["is_admin"] = p.is_admin
     from .. import demo

@@ -326,6 +326,8 @@ def admin_settings():
         if len(pl) > 120 or any(c in pl for c in "\n\r\x1b$`"):
             raise store.ValidationError([{"field": "prompt_label", "message": "one line, at most 120 characters, without $ or `"}])
         data["prompt_label"] = pl
+    if "labterm_links" in data and data["labterm_links"] not in ("true", "false"):
+        raise store.ValidationError([{"field": "labterm_links", "message": "true or false"}])
     if "alias_ids" in data and data["alias_ids"] not in ("uid", "readable"):
         raise store.ValidationError([{"field": "alias_ids", "message": "uid or readable"}])
     before = naming.settings_dict()
