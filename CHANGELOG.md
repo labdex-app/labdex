@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Release pipeline hardening.** Every GitHub Action is pinned to a commit, and each job gets only
+  the permissions it needs. A release now starts from a pushed `v*` tag on `main` or a
+  `release/X.Y` branch (not a release made in the web UI), waits for approval in the `release`
+  environment, builds the image without a build cache, and creates the GitHub release itself once
+  everything is signed. The image's Pulumi CLI (`PULUMI=1`) is checked against its sha256, like
+  SOPS and OpenTofu.
 - **Sites in the address.** Every page that shows one site's things lives under
   `/sites/<site>/…`, like a tenant: `/sites/public/hosts`, `/sites/home/lint`. The switcher moves
   the page to its site's address and links keep it; `/hosts` shows every site. The Overview,

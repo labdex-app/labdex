@@ -67,11 +67,13 @@ the others).
 2. **Plugins first.** If the release needs new plugin versions, merge and release those in
    their repositories (they're then in the Marketplace) and point the submodules at them in
    the same pull request.
-3. **Release.** When CI is green and the pull request is merged, publish a GitHub release on
-   `release/1.24` tagged `v1.24.0` (`gh release create v1.24.0 --target release/1.24 --notes ""`).
-   The release workflow checks the tag against the code, builds the image on amd64 and arm64,
-   signs everything, attaches the files and the CHANGELOG section, and publishes this
-   version's docs.
+3. **Release.** When CI is green and the pull request is merged, the maintainer tags the
+   merge commit on `release/1.24`: `mason release tag` (or `git tag v1.24.0 && git push origin
+   v1.24.0`). The tag starts the release workflow: it waits for the maintainer's approval in
+   the `release` environment, checks the tag against the code and that it sits on `main` or a
+   `release/X.Y` branch, builds the image on amd64 and arm64 from scratch, signs everything,
+   then creates the GitHub release with the files and the CHANGELOG section as notes, and
+   publishes this version's docs. Nobody creates a release or a `v*` tag in the GitHub web UI.
 4. **Back to `main`.** Merge `release/1.24` into `main` (a pull request), so the version,
    the CHANGELOG and any fixes made on the branch are there too. Then `bump.py minor` on
    `main` starts 1.25.0.
@@ -81,7 +83,7 @@ the others).
 1. Branch from the release branch: `git switch -c fix/<topic> release/1.24`.
 2. Fix it, with a test. `python backend/tools/bump.py patch` (1.24.0 → 1.24.0-1) and a
    CHANGELOG entry.
-3. Pull request into `release/1.24`; once merged, publish `v1.24.0-1` on `release/1.24`.
+3. Pull request into `release/1.24`; once merged, the maintainer tags `v1.24.0-1` on `release/1.24`.
 4. Pull request `release/1.24` → `main` (or cherry-pick the fix), so the next version has it.
 
 Only the newest release branch gets hotfixes, unless a fix is about security: then the

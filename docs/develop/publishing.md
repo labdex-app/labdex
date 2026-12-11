@@ -108,8 +108,9 @@ like `labdex: ">=1.9,<2"` take hotfixes as you'd expect. The image of 1.9.0-1 is
 `1.9.0-1`, `1.9.0`, `1.9`, `1` and `latest`: a hotfix replaces its release.
 
 To make one, `python backend/tools/bump.py sub|minor|major|patch` (or an exact version)
-writes the version everywhere and opens a changelog heading. Push that to `main`, then
-publish a GitHub release tagged `v<version>` on it (`gh release create v1.23.0 --target main
---notes ""`): the release workflow builds and signs the image and the files and attaches
-them, with the changelog section as notes if you left them empty. It refuses a tag that
-doesn't match the code's version.
+writes the version everywhere and opens a changelog heading. Merge that into `main`, then
+push a tag `v<version>` on it (`mason release tag`, or `git tag v1.23.0 && git push origin
+v1.23.0`; never a release made in the web UI): the release workflow builds and signs the
+image and the files, then creates the GitHub release with them and the changelog section as
+notes. It refuses a tag that doesn't match the code's version or isn't on `main` or a
+`release/X.Y` branch.

@@ -11,8 +11,7 @@ on:
     branches: [main]
   workflow_dispatch:  # by hand, from main
 
-permissions:
-  contents: read
+permissions: {}  # each job asks for what it needs
 
 # only the newest commit matters: a newer push cancels the build of the one before it
 concurrency:
