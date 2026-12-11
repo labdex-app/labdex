@@ -181,6 +181,39 @@ def test_ansible_inventory(loaded):
     yaml.safe_load(hostfiles.ansible_yaml())
 
 
+def test_prompt_label_and_colour(loaded):
+    fw = host("net-fw-edge-01")
+    # the default keeps the old shape: [<name> · <zone>]
+    assert hostfiles.prompt_label(fw) == "net-fw-edge-01 · DC_HT"
+    assert "[net-fw-edge-01 · DC_HT]" in hostfiles.prompt(fw)
+    store.save_settings({"prompt_label": "{site}/{cluster|zone}"})
+    db.session.flush()
+    from labdex.cache import bump
+    bump()
+    assert hostfiles.prompt_label(fw) == "home/DC_HT"
+    fw.features = ["kube.cluster.oak"]
+    assert hostfiles.prompt_label(fw) == "home/oak"
+    fw.prompt_label = "{site}/{area}/{segment}"
+    assert hostfiles.prompt_label(fw) == "home/dc/ht"
+    # a host's own label and colour win; a #rrggbb becomes the nearest terminal colour
+    fw.prompt_label, fw.prompt_colour = "{site_name} edge {nope}", "#ff0000"
+    assert hostfiles.prompt_label(fw) == "Home edge {nope}" and hostfiles.prompt_colour(fw) == "red"
+    fw.prompt_colour = "cyan"
+    assert hostfiles.prompt(fw).startswith(r"\[\e[1;36m\]")
+    inv = hostfiles.ansible_inventory()["all"]["hosts"]["net-fw-edge-01"]
+    assert inv["labdex_prompt_label"] == "Home edge {nope}" and inv["labdex_prompt_colour"] == "cyan"
+
+
+def test_prompt_validation(loaded):
+    with pytest.raises(store.ValidationError) as exc:
+        store.save_host({"name": "srv-vm-p-01", "zone": "DC_TC", "prompt_label": "$(id)", "prompt_colour": "pink"})
+    fields = {e["field"] for e in exc.value.errors}
+    assert fields >= {"prompt_label", "prompt_colour"}
+    h = store.save_host({"name": "srv-vm-p-01", "zone": "DC_TC", "prompt_label": "lab/{zone}", "prompt_colour": "#60A5FA"})
+    assert store.host_to_dict(h)["prompt_colour"] == "#60a5fa"
+    assert inventory.host_entry(h)["prompt_label"] == "lab/{zone}"
+
+
 def test_motd(loaded):
     text = hostfiles.motd(host("dmz-vm-docker-01"))
     assert "aegislash  ·  dmz-vm-docker-01" in text

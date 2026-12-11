@@ -75,7 +75,7 @@ const sshUrl = computed(() => {
 
 const blank = () => ({
   name: '', site: route.query.site || state.meta.sites?.[0]?.code || 'home', fun: '', zone: '', zone_pinned: false, kind: 'device', vip_protocol: '', vip_members: [],
-  status: 'active', function: '', hardware: '', vendor: '', model: '', icon: '', colour: '', cables: [], rules: [], runs_on: '', notes: '', tags: [],
+  status: 'active', function: '', hardware: '', vendor: '', model: '', icon: '', colour: '', prompt_label: '', prompt_colour: '', cables: [], rules: [], runs_on: '', notes: '', tags: [],
   rack: '', rack_unit: null, rack_height: 1, rack_face: 'front',
   features: [], vars: '', interfaces: [], services: [], fun_names: [], fun_no_dns: [], records: [], dns_zone: '',
 })
@@ -789,6 +789,10 @@ const nameHint = computed(() => `<category>-<type>-<role>-<nn>, categories: ${st
               </Field>
               <Field label="Colour on the map" :error="err('colour')" hint="Empty: the zone's colour">
                 <ColourPicker v-model="form.colour" :none-colour="zoneHex(form.zone)" none-title="the zone's colour" /></Field>
+              <Field label="Prompt label" :error="err('prompt_label')" hint="Empty: the setting under Settings › Naming. Tokens: {name} {fun} {site} {site_name} {zone} {area} {segment} {cluster}; {cluster|zone} takes the first that is set">
+                <input v-model.trim="form.prompt_label" type="text" class="mono" :placeholder="state.meta.settings?.prompt_label || '{name} · {zone}'"></Field>
+              <Field label="Prompt colour" :error="err('prompt_colour')" hint="Empty: the zone's colour. The prompt uses the nearest terminal colour.">
+                <ColourPicker v-model="form.prompt_colour" :none-colour="zoneHex(form.zone)" none-title="the zone's colour" /></Field>
               <Field label="Tags" :error="err('tags')" hint="Pick or type; new ones are added to the tag list. Each becomes an Ansible group tag_<name>.">
                 <ChipInput v-model="form.tags" :suggestions="tagList" :colour="tagColour" placeholder="admin, backup" label="Add tag"
                            :normalize="(v) => v.trim().toLowerCase().replace(/\s+/g, '-')" />
@@ -806,7 +810,8 @@ const nameHint = computed(() => `<category>-<type>-<role>-<nn>, categories: ${st
           <div v-if="derived?.motd" class="card">
             <h3>Login banner</h3>
             <pre class="code">{{ derived.motd.trim() }}</pre>
-            <p class="hint">Rendered by Ansible from the inventory (labdex_motd, labdex_ps1).</p>
+            <p v-if="derived.prompt" class="small">Prompt: <span class="mono">user@{{ form.fun || form.name }} [{{ derived.prompt.label }}]</span> in {{ derived.prompt.colour }}</p>
+            <p class="hint">Rendered by Ansible from the inventory (labdex_motd, labdex_ps1, labdex_prompt_label).</p>
           </div>
             <div v-if="derived?.issues?.length" class="card">
             <h3>Checks</h3>
