@@ -26,7 +26,7 @@ def test_existing_inventory_is_home(admin):
     assert [x["code"] for x in s["sites"]] == ["home"] and s["default"] == "home"
     assert s["sites"][0]["usage"]["hosts"] > 0
     assert {h["site"] for h in admin.get("/api/hosts").get_json()} == {"home"}
-    assert admin.get("/api/meta").get_json()["sites"] == [{"code": "home", "name": "Home", "description": "", "colour": ""}]
+    assert admin.get("/api/meta").get_json()["sites"] == [{"code": "home", "name": "Home", "description": "", "colour": "", "shared": False}]
     # a single-site file stays as it was: no site keys anywhere
     text = inventory.export_yaml()
     assert "site:" not in text and "sites:" not in text
@@ -123,6 +123,27 @@ def test_site_scopes_in_roles(admin, make_user):
     assert [h["name"] for h in pub.get("/api/hosts").get_json()] == ["srv-vm-oak-01"]
     r = admin.put("/api/integrations/backup", json={"selectors": ["site:public"]})
     assert r.status_code in (200, 404)
+
+
+def test_shared_site_networks_span_sites(admin):
+    add_public(admin)
+    assert admin.post("/api/sites", json={"code": "global", "shared": True}).status_code == 201
+    mesh = {"name": "netbird", "site": "global", "zone": "DC_TC", "role": "overlay", "prefix4": "198.18.0.0/24"}
+    assert admin.post("/api/networks", json={**mesh, "role": "tunnel"}).status_code == 422
+    r = admin.post("/api/networks", json=mesh)
+    assert r.status_code == 201, r.get_json()
+    # a public host can have an address in a shared site's network, not in a home network
+    r = admin.put("/api/hosts/srv-vm-oak-01", json={**oak(1), "interfaces": [
+        {"network": "contabo", "ip4": "203.0.113.11", "primary": True}, {"network": "netbird", "ip4": "198.18.0.11"}]})
+    assert r.status_code == 200, r.get_json()
+    with sites.scoped("public"):
+        assert {n.name for n in db.session.scalars(sites.networks(db.select(Network)))} >= {"contabo", "netbird"}
+    # the network is listed once, in its own site's file, with its role
+    assert "netbird" not in {n["name"] for n in inventory.export_dict(site="public")["networks"]}
+    assert inventory.export_dict(site="global")["networks"][0]["role"] == "overlay"
+    # a shared site can't stop being shared while other sites use its networks
+    r = admin.put("/api/sites/global", json={"shared": False})
+    assert r.status_code == 422 and "srv-vm-oak-01" in str(r.get_json())
 
 
 def test_yaml_round_trip_and_site_files(admin):

@@ -44,8 +44,19 @@ def hosts(q):
 
 
 def networks(q):
+    """Limit a select(Network) to the current scope, plus the networks of shared sites."""
     s = current()
-    return q.where(Network.site == s) if s else q
+    return q.where(Network.site.in_([s, *shared_codes()])) if s else q
+
+
+def shared_codes() -> list[str]:
+    """Sites whose networks every site can use (a mesh VPN that spans the others)."""
+    return list(db.session.scalars(db.select(Site.code).where(Site.shared.is_(True))))
+
+
+def network_open_to(net_site: str, host_site: str) -> bool:
+    """Can a host of host_site have an address in a network of net_site?"""
+    return net_site == host_site or net_site in shared_codes()
 
 
 def in_scope(site: str) -> bool:
@@ -133,7 +144,7 @@ def usage(code: str) -> dict:
 
 
 def to_dict(s: Site, with_usage: bool = False) -> dict:
-    d = {"code": s.code, "name": s.name or s.code, "description": s.description or "", "colour": s.colour or ""}
+    d = {"code": s.code, "name": s.name or s.code, "description": s.description or "", "colour": s.colour or "", "shared": bool(s.shared)}
     if with_usage:
         d["usage"] = usage(s.code)
     return d
@@ -159,6 +170,14 @@ def save(data: dict, existing: Site | None = None) -> Site:
     s.name = str(data.get("name") or "").strip()[:64] or code.capitalize()
     s.description = str(data.get("description") or "")
     s.colour = colour
+    if "shared" in data:
+        shared = bool(data.get("shared"))
+        if existing is not None and s.shared and not shared:
+            used = sorted({i.host.name for n in db.session.scalars(db.select(Network).where(Network.site == s.code))
+                           for i in n.interfaces if i.host.site != s.code})
+            if used:
+                raise ValidationError([{"field": "shared", "message": f"hosts of other sites have addresses in its networks ({', '.join(used[:3])}{', …' if len(used) > 3 else ''}); move them first"}])
+        s.shared = shared
     if "git" in data:
         from . import gitsource
         old = s.git if existing else None

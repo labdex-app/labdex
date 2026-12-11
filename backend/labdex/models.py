@@ -84,7 +84,8 @@ class Rack(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     uid: Mapped[str] = mapped_column(String(12), unique=True, default=new_uid)
     name: Mapped[str] = mapped_column(String(64), unique=True)
-    site: Mapped[str] = mapped_column(String(64), default="")  # a room, a building: groups racks
+    # a room or a building: groups racks. Stored in the column "site" from before sites existed
+    room: Mapped[str] = mapped_column("site", String(64), default="")
     units: Mapped[int] = mapped_column(default=42)
     description: Mapped[str] = mapped_column(Text, default="")
     position: Mapped[int] = mapped_column(default=0)
@@ -161,6 +162,8 @@ class Site(db.Model):
     description: Mapped[str] = mapped_column(Text, default="")
     colour: Mapped[str] = mapped_column(String(7), default="")  # #rrggbb; '' = neutral
     position: Mapped[int] = mapped_column(default=0)
+    # its networks are open to hosts of every site: a site such as `global` for a mesh VPN
+    shared: Mapped[bool] = mapped_column(default=False)
     # git source (gitsource.py): {url, branch, path, mode, poll, token_ref, hook_secret}; None = off
     git: Mapped[dict | None] = mapped_column(JSONValue, nullable=True)
     # how far it's synced: {commit, synced_at, error, dirty, pull, mr_url}
@@ -207,6 +210,9 @@ class Network(db.Model):
     site: Mapped[str] = mapped_column(String(32), default=DEFAULT_SITE, index=True)
     vlan: Mapped[int | None] = mapped_column(unique=True)
     zone: Mapped[str] = mapped_column(String(48))
+    # what kind of network it is: lan | transit | loopback | wan | overlay (a mesh VPN). Descriptive;
+    # a network that hosts of every site use belongs to a shared site
+    role: Mapped[str] = mapped_column(String(16), default="lan")
     prefix4: Mapped[str] = mapped_column(String(43), default="")
     prefix6: Mapped[str] = mapped_column(String(43), default="")
     gateway4: Mapped[str] = mapped_column(String(15), default="")

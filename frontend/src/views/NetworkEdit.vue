@@ -15,7 +15,7 @@ const props = defineProps({ name: { type: String, required: true } })
 const router = useRouter()
 const isNew = computed(() => props.name === 'new')
 
-const blank = () => ({ name: '', site: state.meta.sites?.[0]?.code || 'home', vlan: '', zone: state.meta.zones[0]?.code || '', prefixes: [], in_dns: true, dns_zone: '', notes: '' })
+const blank = () => ({ name: '', site: state.meta.sites?.[0]?.code || 'home', role: 'lan', vlan: '', zone: state.meta.zones[0]?.code || '', prefixes: [], in_dns: true, dns_zone: '', notes: '' })
 const form = reactive(blank())
 const saved = ref('')
 const net = ref(null)
@@ -169,6 +169,15 @@ const tabs = computed(() => [
             <Field v-if="(state.meta.sites || []).length > 1" label="Site" :error="err('site')" hint="Its hosts are in the same site">
               <select v-model="form.site">
                 <option v-for="s in state.meta.sites" :key="s.code" :value="s.code">{{ s.name }}</option>
+              </select>
+            </Field>
+            <Field label="Role" :error="err('role')" :hint="form.role === 'overlay' ? 'A mesh VPN: hosts of every site can have an address here' : 'What kind of network it is'">
+              <select v-model="form.role">
+                <option value="lan">lan: hosts and clients</option>
+                <option value="transit">transit: between routers</option>
+                <option value="loopback">loopback: router and host loopbacks</option>
+                <option value="wan">wan: uplinks, public addresses</option>
+                <option value="overlay">overlay: a mesh across sites</option>
               </select>
             </Field>
             <Field label="Zone" :error="err('zone')">

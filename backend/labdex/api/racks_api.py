@@ -24,7 +24,7 @@ def _out(r: Rack) -> dict:
 
 @bp.get("/racks")
 def list_racks():
-    rows = db.session.scalars(db.select(Rack).order_by(Rack.site, Rack.position, Rack.name))
+    rows = db.session.scalars(db.select(Rack).order_by(Rack.room, Rack.position, Rack.name))
     return jsonify({"racks": [_out(r) for r in rows], "can_edit": _can_arrange()})
 
 

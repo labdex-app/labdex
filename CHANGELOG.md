@@ -40,6 +40,13 @@
   - An enrolment token can't be used twice by two requests at the same moment.
   - Docs: for Ansible through the agent, the host's sudo rule is the gate for become.
 
+- **Shared sites and network roles.** A site can be *shared*: hosts of every site can have
+  addresses in its networks, and every site's outputs see them. That's for a mesh VPN across
+  sites (a `global` site with `netbird` and `tailscale`). Networks have a role: `lan`
+  (default), `transit`, `loopback`, `wan` or `overlay`.
+- **Racks are grouped by room.** The rack field that grouped racks was called *site*, which
+  clashed with sites. It's *room* now, in the UI, the API and files (`room:`); `site:` from
+  older files and API clients still works.
 - **Prompt label and colour.** The label in the shell prompt is a setting now (Settings ›
   General › *Prompt label*, default `{name} · {zone}` as before), with tokens for the host's
   site, zone, area and zone segment (lower case: `{site}/{area}/{segment}` → `home/iot/cam`), fun
