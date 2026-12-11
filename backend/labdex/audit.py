@@ -108,6 +108,8 @@ def changes_since(start, end=None, only_visible: bool = True) -> list[dict]:
             continue  # changed and changed back
         if only_visible and not visible(last):
             continue
+        if not in_site(last, site_scope()):
+            continue
         out.append({"object_type": otype, "object_name": name,
                     "change": "created" if before is None else "deleted" if after is None else "updated",
                     "events": len(evs), "actors": sorted({e.actor for e in evs}),
@@ -127,6 +129,32 @@ def to_dict(ev: AuditEvent, with_diff=False) -> dict:
         d["before"], d["after"] = ev.before, ev.after
         d["diff"] = diff(ev.before, ev.after)
     return d
+
+
+def site_scope() -> str | None:
+    from .sites import current
+    return current()
+
+
+def in_site(ev: AuditEvent, site: str | None) -> bool:
+    """Whether an event belongs in one site's activity: its host, network or integration is there,
+    or it's about something every site shares (zones, features, users, settings)."""
+    if not site:
+        return True
+    snap = ev.after or ev.before or {}
+    if ev.object_type in ("host", "network"):
+        from .models import DEFAULT_SITE
+        return ((snap.get("site") if isinstance(snap, dict) else None) or DEFAULT_SITE) == site
+    if ev.object_type in ("hostmodule", "agent"):
+        h = db.session.scalar(db.select(Host.site).where(Host.name == ev.object_name.partition("/")[0]))
+        return h is None or h == site
+    if ev.object_type == "integration":
+        from .models import Integration
+        isite = db.session.scalar(db.select(Integration.site).where(Integration.name == ev.object_name))
+        return not isite or isite == site
+    if ev.object_type == "site":
+        return ev.object_name == site
+    return True
 
 
 def visible(ev: AuditEvent) -> bool:

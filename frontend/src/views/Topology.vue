@@ -21,7 +21,7 @@ import { api } from '../api'
 import { confirm } from '../confirm'
 import { iconFor, iconPicture } from '../icons'
 import { MEDIA, MEDIUM_COLOURS, SPEEDS, SPEED_STEPS, cableHex, speedMbps, speedStep } from '../links'
-import { state, toast, zoneHex } from '../store'
+import { siteApi, state, toast, zoneHex } from '../store'
 import { shown as shownTheme } from '../theme'
 
 const route = useRoute()
@@ -129,7 +129,7 @@ async function exportAs(kind) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 const q = ref('')
-const query = useQuery(() => `/api/topology?view=${view.value}${zone.value ? `&zone=${encodeURIComponent(zone.value)}` : ''}`,
+const query = useQuery(() => siteApi(`/api/topology?view=${view.value}${zone.value ? `&zone=${encodeURIComponent(zone.value)}` : ''}`),
   { onError: (e) => toast(e.message, 'error') })
 const data = computed(() => query.data.value)
 const box = ref(null)

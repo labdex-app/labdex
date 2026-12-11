@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from flask import current_app, g, jsonify
 
-from .. import naming, rbac, store
+from .. import naming, rbac, sites, store
 from ..models import Feature, Integration, Network, db
 from . import bp
 
@@ -24,7 +24,7 @@ def nav():
 
     from .. import health
     live = {k: v["live"] for k, v in health.states().items()}
-    nets = {n.name: n for n in db.session.scalars(db.select(Network))}
+    nets = {n.name: n for n in db.session.scalars(sites.networks(db.select(Network)))}
     zones: dict[str, dict] = {}
     for code in naming.all_zones():
         zones[code] = {"zone": code, "long": naming.zone_long(code), "colour": naming.zone_colour(code), "networks": {}, "hosts": []}

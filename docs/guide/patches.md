@@ -81,7 +81,7 @@ With Ansible, run it from a play on the hosts of a selector, or install the cron
 ```
 
 It needs the right to edit each host. Hosts labdex doesn't know are skipped and listed in the answer.
-`GET /api/patches` (`?site=`, `?state=security`) lists every host with its state and the counts, and
+`GET /api/patches` (`/api/sites/<site>/patches` for one site, `?state=security`) lists every host with its state and the counts, and
 `GET /api/hosts/<name>/patches` gives one host's sources with their packages.
 
 ## In a plugin

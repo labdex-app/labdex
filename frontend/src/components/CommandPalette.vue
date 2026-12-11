@@ -8,7 +8,7 @@ import {
 } from 'lucide-vue-next'
 import { api } from '../api'
 import { confirm } from '../confirm'
-import { can, state, toast } from '../store'
+import { can, siteApi, state, toast } from '../store'
 import { setTextSize, setTheme } from '../theme'
 
 const props = defineProps({ pages: { type: Array, default: () => [] } })
@@ -89,7 +89,7 @@ watch(term, (v) => {
   timer = setTimeout(async () => {
     const mine = ++seq
     try {
-      const d = await api.get(`/api/search?q=${encodeURIComponent(n)}`)
+      const d = await api.get(siteApi(`/api/search?q=${encodeURIComponent(n)}`))
       if (mine === seq) found.value = d.results
     } catch { if (mine === seq) found.value = [] }
   }, 120)

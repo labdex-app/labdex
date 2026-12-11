@@ -53,6 +53,48 @@ def in_scope(site: str) -> bool:
     return not s or site == s
 
 
+def integrations(q):
+    """Limit a select(Integration) to the current scope: its own integrations and those of every site ('')."""
+    s = current()
+    return q.where(Integration.site.in_((s, ""))) if s else q
+
+
+def integration_in_scope(site: str | None) -> bool:
+    """An integration (or its job) belongs here: it's of the current site, or of every site."""
+    s = current()
+    return not s or not site or site == s
+
+
+# ------------------------------------------------------------ site paths
+# The read endpoints that answer for one site under /api/sites/<site>/…, the way the UI's
+# /sites/<site>/… pages ask for them. Everything else (users, zones, settings) is shared.
+SITE_PATHS = frozenset({
+    "agents", "aliases", "dashboard", "discovery", "dns", "history", "hosts", "integrations", "jobs", "lint", "nav",
+    "networks", "patches", "search", "services", "topology", "workloads",
+})
+
+
+class SitePaths:
+    """WSGI middleware: GET /api/sites/home/hosts?zone=X is GET /api/hosts?zone=X scoped to `home`.
+
+    Rewriting before Flask routes the request keeps one handler per endpoint, and its endpoint name
+    (permissions, caching) stays what it is without the site. /api/sites/<code>/export and /git stay
+    the site admin's routes. The API hook (api/__init__.py) checks the site and sets the scope.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO", "")
+        if path.startswith("/api/sites/") and environ.get("REQUEST_METHOD") in ("GET", "HEAD"):
+            parts = path.split("/")  # ['', 'api', 'sites', code, resource, ...]
+            if len(parts) >= 5 and parts[3] and parts[4] in SITE_PATHS:
+                environ["labdex.site"] = parts[3].lower()
+                environ["PATH_INFO"] = "/api/" + "/".join(parts[4:])
+        return self.app(environ, start_response)
+
+
 # ------------------------------------------------------------------- sites
 def all_sites() -> list[Site]:
     return list(db.session.scalars(db.select(Site).order_by(Site.position, Site.code)))
