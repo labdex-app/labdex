@@ -2403,6 +2403,11 @@ site that doesn't exist answers 404. The older <code>?site=public</code> still w
 <p>A site in the address narrows what you see; it never widens it. What a user may see still comes
 from their roles (see <em>Roles</em> below).</p>
 <p>A site can only be deleted when it's empty, and the last site can't be deleted at all.</p>
+<p>A site can be <strong>renamed</strong>: type a new code in its form. Its hosts, networks and integrations move
+along, and so do <code>site:</code> scopes in roles and integration selectors. A name that was only the old
+code capitalised (<code>Home</code>) follows the new code. A git file at the default path moves from
+<code>labdex/&lt;old&gt;.yaml</code> to <code>labdex/&lt;new&gt;.yaml</code> and syncs there from scratch; delete the old file in the
+repository yourself. The webhook URL contains the code, so update it on the git side.</p>
 <h2 id="integrations-work-in-one-site">Integrations work in one site<a class="headerlink" href="#integrations-work-in-one-site" title="Permanent link">&para;</a></h2>
 <p>Every integration has a <strong>Site</strong> (on its page, under <em>Settings</em>). It only sees that site: its
 hosts, networks, DNS records, aliases and Ansible inventory are built from that site alone. The

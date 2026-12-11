@@ -7810,11 +7810,17 @@
 <p>Docs: for Ansible through the agent, the host's sudo rule is the gate for become.</p>
 </li>
 <li>
-<p><strong>Shared sites and network roles.</strong> A site can be <em>shared</em>: hosts of every site can have
+<p><strong>Rename a site.</strong> A site's code can change now (Settings › Sites, or <code>PUT /api/sites/&lt;code&gt;</code>
+  with a new <code>code</code>). Its hosts, networks and integrations move along, and so do <code>site:</code> scopes
+  in role bindings and integration selectors. A git file at the default path
+  (<code>labdex/&lt;old&gt;.yaml</code>) moves to <code>labdex/&lt;new&gt;.yaml</code> and its sync starts over there; the old
+  file stays in the repository until you delete it. A webhook URL contains the code: update it
+  on the git side.</p>
+</li>
+<li><strong>Shared sites and network roles.</strong> A site can be <em>shared</em>: hosts of every site can have
   addresses in its networks, and every site's outputs see them. That's for a mesh VPN across
   sites (a <code>global</code> site with <code>netbird</code> and <code>tailscale</code>). Networks have a role: <code>lan</code>
-  (default), <code>transit</code>, <code>loopback</code>, <code>wan</code> or <code>overlay</code>.</p>
-</li>
+  (default), <code>transit</code>, <code>loopback</code>, <code>wan</code> or <code>overlay</code>.</li>
 <li><strong>Racks are grouped by room.</strong> The rack field that grouped racks was called <em>site</em>, which
   clashed with sites. It's <em>room</em> now, in the UI, the API and files (<code>room:</code>); <code>site:</code> from
   older files and API clients still works.</li>
