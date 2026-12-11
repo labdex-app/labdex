@@ -7770,6 +7770,12 @@
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Release pipeline hardening.</strong> Every GitHub Action is pinned to a commit, and each job gets only
+  the permissions it needs. A release now starts from a pushed <code>v*</code> tag on <code>main</code> or a
+  <code>release/X.Y</code> branch (not a release made in the web UI), waits for approval in the <code>release</code>
+  environment, builds the image without a build cache, and creates the GitHub release itself once
+  everything is signed. The image's Pulumi CLI (<code>PULUMI=1</code>) is checked against its sha256, like
+  SOPS and OpenTofu.</li>
 <li><strong>Sites in the address.</strong> Every page that shows one site's things lives under
   <code>/sites/&lt;site&gt;/…</code>, like a tenant: <code>/sites/public/hosts</code>, <code>/sites/home/lint</code>. The switcher moves
   the page to its site's address and links keep it; <code>/hosts</code> shows every site. The Overview,

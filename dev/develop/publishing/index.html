@@ -2380,11 +2380,12 @@ box. Contributions are welcome: see <a href="../contributing/">Contributing</a>.
 like <code>labdex: "&gt;=1.9,&lt;2"</code> take hotfixes as you'd expect. The image of 1.9.0-1 is tagged
 <code>1.9.0-1</code>, <code>1.9.0</code>, <code>1.9</code>, <code>1</code> and <code>latest</code>: a hotfix replaces its release.</p>
 <p>To make one, <code>python backend/tools/bump.py sub|minor|major|patch</code> (or an exact version)
-writes the version everywhere and opens a changelog heading. Push that to <code>main</code>, then
-publish a GitHub release tagged <code>v&lt;version&gt;</code> on it (<code>gh release create v1.23.0 --target main
---notes ""</code>): the release workflow builds and signs the image and the files and attaches
-them, with the changelog section as notes if you left them empty. It refuses a tag that
-doesn't match the code's version.</p>
+writes the version everywhere and opens a changelog heading. Merge that into <code>main</code>, then
+push a tag <code>v&lt;version&gt;</code> on it (<code>mason release tag</code>, or <code>git tag v1.23.0 &amp;&amp; git push origin
+v1.23.0</code>; never a release made in the web UI): the release workflow builds and signs the
+image and the files, then creates the GitHub release with them and the changelog section as
+notes. It refuses a tag that doesn't match the code's version or isn't on <code>main</code> or a
+<code>release/X.Y</code> branch.</p>
 
 
 
