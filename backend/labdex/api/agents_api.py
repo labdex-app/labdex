@@ -13,7 +13,7 @@ from pathlib import Path
 
 from flask import Response, current_app, g, jsonify, request
 
-from .. import agent_pipes, agent_pki, agents, audit, auth, naming, rbac, store
+from .. import agent_pipes, agent_pki, agents, audit, auth, naming, rbac, sites, store
 from ..agent import protocol
 from ..models import Agent, AgentJob, db, utcnow
 from . import PUBLIC, HOOKS, body, bp, err
@@ -234,7 +234,7 @@ def list_agents():
     out = []
     for a in db.session.scalars(db.select(Agent).where(Agent.revoked_at.is_(None)).order_by(Agent.host)):
         h = store.find_host(a.host)
-        if h is not None and g.principal.can("host", "view", rbac.host_facts(store.host_access(h))):
+        if h is not None and sites.in_scope(h.site) and g.principal.can("host", "view", rbac.host_facts(store.host_access(h))):
             out.append(agents.to_dict(a))
     mode = agent_pki.mode()
     return jsonify({"agents": out, "job_types": agents.JOB_TYPES, "capabilities": list(agents.CAPABILITIES),

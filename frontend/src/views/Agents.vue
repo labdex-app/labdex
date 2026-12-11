@@ -4,13 +4,13 @@
 import { computed, ref } from 'vue'
 import { Antenna } from 'lucide-vue-next'
 import { useQuery } from '../query'
-import { ago, stamp, toast } from '../store'
+import { ago, siteApi, stamp, toast } from '../store'
 import Pager from '../components/Pager.vue'
 import { usePaged } from '../paged'
 
-const query = useQuery(() => '/api/agents', { onError: (e) => toast(e.message, 'error') })
+const query = useQuery(() => siteApi('/api/agents'), { onError: (e) => toast(e.message, 'error') })
 // hosts with no agent yet: the next ones to enrol
-const hostsQ = useQuery(() => '/api/hosts?fields=name,status,kind', { onError: () => {} })
+const hostsQ = useQuery(() => siteApi('/api/hosts?fields=name,status,kind'), { onError: () => {} })
 const without = computed(() => {
   const have = new Set(agents.value.map((a) => a.host))
   const all = hostsQ.data.value?.hosts || hostsQ.data.value || []

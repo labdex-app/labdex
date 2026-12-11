@@ -24,10 +24,14 @@ def _authenticate():
         return None
     if not auth.csrf_ok():
         return err(403, "missing X-Requested-With header")
-    if request.method == "GET" and request.args.get("site"):
-        # ?site=public on a read: DNS records, aliases, the Ansible inventory … of that site only
+    in_path = request.environ.get("labdex.site")
+    if in_path or (request.method in ("GET", "HEAD") and request.args.get("site")):
+        # /api/sites/public/dns (or the older ?site=public) on a read: that site's records, hosts, plans … only
         from .. import sites
-        auth.g._site_token = sites._scope.set(request.args["site"].strip().lower())
+        code = in_path or request.args["site"].strip().lower()
+        if in_path and not sites.exists(code):
+            return err(404, f"no site '{code}'")
+        auth.g._site_token = sites._scope.set(code)
     from .. import demo
     return demo.guard()
 
