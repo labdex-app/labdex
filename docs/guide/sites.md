@@ -71,6 +71,12 @@ from their roles (see *Roles* below).
 
 A site can only be deleted when it's empty, and the last site can't be deleted at all.
 
+A site can be **renamed**: type a new code in its form. Its hosts, networks and integrations move
+along, and so do `site:` scopes in roles and integration selectors. A name that was only the old
+code capitalised (`Home`) follows the new code. A git file at the default path moves from
+`labdex/<old>.yaml` to `labdex/<new>.yaml` and syncs there from scratch; delete the old file in the
+repository yourself. The webhook URL contains the code, so update it on the git side.
+
 ## Integrations work in one site
 
 Every integration has a **Site** (on its page, under *Settings*). It only sees that site: its

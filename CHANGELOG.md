@@ -40,6 +40,12 @@
   - An enrolment token can't be used twice by two requests at the same moment.
   - Docs: for Ansible through the agent, the host's sudo rule is the gate for become.
 
+- **Rename a site.** A site's code can change now (Settings › Sites, or `PUT /api/sites/<code>`
+  with a new `code`). Its hosts, networks and integrations move along, and so do `site:` scopes
+  in role bindings and integration selectors. A git file at the default path
+  (`labdex/<old>.yaml`) moves to `labdex/<new>.yaml` and its sync starts over there; the old
+  file stays in the repository until you delete it. A webhook URL contains the code: update it
+  on the git side.
 - **Shared sites and network roles.** A site can be *shared*: hosts of every site can have
   addresses in its networks, and every site's outputs see them. That's for a mesh VPN across
   sites (a `global` site with `netbird` and `tailscale`). Networks have a role: `lan`
