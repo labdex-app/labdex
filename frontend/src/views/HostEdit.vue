@@ -73,6 +73,18 @@ const sshUrl = computed(() => {
   return `ssh://${a}${svc?.port && Number(svc.port) !== 22 ? `:${svc.port}` : ''}`
 })
 
+// Open in Labterm: a saved Labterm host by name, else by address; an unknown one opens Labterm's
+// new host form instead of connecting (reykimedev/termoso docs/LINKS.md). No secrets in the link.
+const labtermUrl = computed(() => {
+  if (!state.meta?.labterm_links || isNew.value || !derived.value?.name || derived.value?.kind === 'vip') return ''
+  const svc = (derived.value.services || []).find((x) => /ssh/i.test(`${x.name} ${x.scheme || ''}`))
+  const q = new URLSearchParams({ host: derived.value.name })
+  if (primaryAddr.value) q.set('address', primaryAddr.value)
+  if (svc?.port && Number(svc.port) !== 22) q.set('port', String(svc.port))
+  q.set('from', 'labdex')
+  return `labterm://connect?${q}`
+})
+
 const blank = () => ({
   name: '', site: route.query.site || state.meta.sites?.[0]?.code || 'home', fun: '', zone: '', zone_pinned: false, kind: 'device', vip_protocol: '', vip_members: [],
   status: 'active', function: '', hardware: '', vendor: '', model: '', icon: '', colour: '', prompt_label: '', prompt_colour: '', cables: [], rules: [], runs_on: '', notes: '', tags: [],
@@ -602,6 +614,7 @@ const nameHint = computed(() => `<category>-<type>-<role>-<nn>, categories: ${st
         </div>
         <div class="oh-acts">
           <a v-if="sshUrl" :href="sshUrl" class="btn" :title="`Opens ${sshUrl} in your SSH app; labdex itself has no shell`"><SquareTerminal :size="15" /> Shell</a>
+          <a v-if="labtermUrl" :href="labtermUrl" class="btn" title="Opens this host in Labterm: the saved host, or a filled-in new host form"><SquareTerminal :size="15" /> Labterm</a>
           <RouterLink v-if="!isNew && derived?.name" :to="{ path: '/impact', query: { host: derived.name } }" class="btn"
             title="What breaks if this host goes down"><Unplug :size="15" /> What breaks?</RouterLink>
           <RouterLink v-if="!isNew && derived?.name" :to="{ path: '/labels', query: { what: 'hosts', host: derived.name } }" class="btn"

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Open in Labterm.** With *Show “Open in Labterm”* on (*Admin › General*, off by default), host
+  pages get a *Labterm* button: a `labterm://connect` link with the host's name, primary address
+  and SSH port, never credentials. Labterm opens the saved host, or its new host form for a host
+  it doesn't know yet; it never connects to an unknown host on its own.
 - **Release pipeline hardening.** Every GitHub Action is pinned to a commit, and each job gets only
   the permissions it needs. A release now starts from a pushed `v*` tag on `main` or a
   `release/X.Y` branch (not a release made in the web UI), waits for approval in the `release`

@@ -479,6 +479,10 @@ const me = computed(() => state.auth.user.username)
           Warn when a network's third octet doesn't match its VLAN
         </label>
         <label class="check mt-2">
+          <input type="checkbox" :checked="settings.labterm_links === 'true'" @change="settings.labterm_links = $event.target.checked ? 'true' : 'false'">
+          Show “Open in Labterm” on host pages (needs the Labterm app; the link holds only the host's name, address and SSH port)
+        </label>
+        <label class="check mt-2">
           <input type="checkbox" :checked="settings.update_check === 'true'" @change="settings.update_check = $event.target.checked ? 'true' : 'false'">
           Check for new labdex releases (shown on the About page)
         </label>

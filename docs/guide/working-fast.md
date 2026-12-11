@@ -73,7 +73,9 @@ and the latest activity. The tabs: *Details* (the form), *Network*, *Services*, 
 *Plugins*, *Agent*, *Secrets*, *Runs* and *History*.
 
 The header holds *Shell* (opens `ssh://` and the host's address in your own SSH app; labdex
-runs no shell), *What breaks?*, *Label*, and the plans you may make for this host, like *Plan
+runs no shell), *Labterm* when an admin turned on *Show “Open in Labterm”* under *Admin ›
+General* (opens the host in the Labterm app: the saved host with that name or address, otherwise
+Labterm's new host form; the link carries only the name, address and SSH port), *What breaks?*, *Label*, and the plans you may make for this host, like *Plan
 patch run*. A plan waits on Changes for approval.
 
 ## Many hosts at once

@@ -30,6 +30,7 @@ DEFAULT_SETTINGS = {
     "project_url": "https://github.com/labdex-app/labdex",  # where labdex lives: GitHub, GitLab, Gitea/Forgejo; help links and the release check
     "update_check_repo": "",  # before 1.24: owner/repo on GitHub (read as https://github.com/<it>)
     "public_url": "",
+    "labterm_links": "false",  # host pages get "Open in Labterm" (labterm://connect, no secrets in the link)
     "status_stale_minutes": "15",  # a monitoring report older than this counts as unknown  # how people reach labdex, for links in notifications
     "lint_accepted": "[]",  # findings accepted on purpose: [{code, kind, ref, reason}] (Lint page)
     "fun_pools_seeded": "false",  # internal: built-in fun name pools were added once
