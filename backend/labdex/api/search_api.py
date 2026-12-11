@@ -8,7 +8,7 @@ import re
 
 from flask import current_app, g, jsonify, request
 
-from .. import rbac, store
+from .. import rbac, sites, store
 from ..generators import aliases as galiases
 from ..models import Integration, Network, Zone, db
 from . import bp
@@ -187,7 +187,7 @@ def search():
 
     # networks: by name, VLAN, or the address you typed falls inside
     hits = []
-    for n in db.session.scalars(db.select(Network)):
+    for n in db.session.scalars(sites.networks(db.select(Network))):
         d = store.network_to_dict(n)
         if not p.can("network", "view", rbac.network_facts(d)):
             continue
@@ -251,7 +251,7 @@ def search():
     # integrations and what you may run there
     reg = current_app.extensions["labdex"]["registry"]
     hits = []
-    for i in db.session.scalars(db.select(Integration).order_by(Integration.name)):
+    for i in db.session.scalars(sites.integrations(db.select(Integration).order_by(Integration.name))):
         f = rbac.named_facts(i.name)
         if not p.can("integration", "view", f):
             continue

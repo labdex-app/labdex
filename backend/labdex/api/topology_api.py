@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from flask import g, jsonify, request
 
-from .. import audit, cabling, rbac, store
+from .. import audit, cabling, rbac, sites, store
 from ..models import Host, Layout, Link, MapView, Network, db, utcnow
 from ..plugins import jobs
 from . import body, bp, err
@@ -57,8 +57,8 @@ def _l3(hosts: dict[str, dict], zone: str):
     live = _live()
     nodes: dict[str, dict] = {}
     edges: list[dict] = []
-    for n in db.session.scalars(db.select(Network).order_by(Network.name)):
-        if not p.can("network", "view", rbac.network_facts({"name": n.name, "zone": n.zone})):
+    for n in db.session.scalars(sites.networks(db.select(Network).order_by(Network.name))):
+        if not p.can("network", "view", rbac.network_facts({"name": n.name, "zone": n.zone, "site": n.site})):
             continue
         nodes[f"n:{n.name}"] = {"id": f"n:{n.name}", "type": "network", "name": n.name, "uid": n.uid, "label": n.name, "zone": n.zone,
                                 "vlan": n.vlan, "prefix": n.prefix4 or n.prefix6 or "", "gateway": n.gateway4 or ""}

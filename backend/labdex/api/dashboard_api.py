@@ -25,6 +25,9 @@ def dashboard():
     live = {k: v["live"] for k, v in hst.items()}
 
     # ------------------------------------------------------------- inventory
+    # /api/sites/<site>/dashboard: that site's hosts, networks, plans, runs and changes
+    from .. import sites as sitemod
+    site = sitemod.current()
     hosts = [e for e in store.host_index() if p.can("host", "view", e["facts"])]
     by_status: dict[str, int] = {}
     up = down = unmonitored = 0
@@ -38,7 +41,7 @@ def dashboard():
             up += st == "up"
             down += st == "down"
             unmonitored += (hst.get(d["name"]) or {}).get("by") != "sources"
-    nets = [n for n in db.session.scalars(db.select(Network)) if p.can("network", "view", rbac.network_facts(store.network_to_dict(n)))]
+    nets = [n for n in db.session.scalars(sitemod.networks(db.select(Network))) if p.can("network", "view", rbac.network_facts(store.network_to_dict(n)))]
     services = sum(len(e["host"]["services"]) for e in hosts)
     from .inventory_api import visible_issues
     issues = visible_issues(p)
@@ -55,7 +58,7 @@ def dashboard():
 
     # ---------------------------------------------------------- plans waiting
     def can_view(j: Job) -> bool:
-        return bool(j.integration) and p.can("integration", "view", rbac.named_facts(j.integration.name))
+        return bool(j.integration) and sitemod.integration_in_scope(j.integration.site) and p.can("integration", "view", rbac.named_facts(j.integration.name))
 
     waiting, scheduled = [], []
     for j in db.session.scalars(db.select(Job).where(Job.status.in_(("planned", "approved"))).order_by(Job.id.desc()).limit(200)):
@@ -96,7 +99,7 @@ def dashboard():
     # ---------------------------------------------------------------- upcoming
     upcoming = []
     for t in db.session.scalars(db.select(JobTemplate).where(JobTemplate.next_run_at.is_not(None)).order_by(JobTemplate.next_run_at).limit(20)):
-        if p.can("integration", "view", rbac.named_facts(t.integration.name)):
+        if sitemod.integration_in_scope(t.integration.site) and p.can("integration", "view", rbac.named_facts(t.integration.name)):
             upcoming.append({"kind": "template", "name": t.name, "integration": t.integration.name, "at": _iso(t.next_run_at),
                              "host": t.host or None})
     windows = []
@@ -108,7 +111,7 @@ def dashboard():
     changes = []
     for ev in db.session.scalars(db.select(AuditEvent).where(AuditEvent.action.not_in(("login", "logout")))
                                  .order_by(AuditEvent.id.desc()).limit(150)):
-        if audit.visible(ev):
+        if audit.visible(ev) and audit.in_site(ev, site):
             changes.append(audit.to_dict(ev))
             if len(changes) >= 8:
                 break
@@ -123,12 +126,14 @@ def dashboard():
 
     # ------------------------------------------------------------------ sites
     # one row per site for the Overview: health, updates, git source, open plans, last apply
-    from .. import agents, gitsource, patches, sites as sitemod
+    from .. import agents, gitsource, patches
     pstate = patches.overview()
     use = agents.usage()
     upd = {"hosts": 0, "security": 0, "reboot": 0}
     per: dict[str, dict] = {}
     for st in sitemod.all_sites():
+        if site and st.code != site:
+            continue
         cfg = gitsource.config(st)
         gs = st.git_state or {}
         per[st.code] = {"code": st.code, "name": st.name or st.code, "hosts": 0, "down": 0, "monitored": 0, "updates": 0,

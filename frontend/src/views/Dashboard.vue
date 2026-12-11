@@ -12,7 +12,7 @@ import OverviewTop from '../components/OverviewTop.vue'
 import Field from '../components/Field.vue'
 import Modal from '../components/Modal.vue'
 import { useQuery } from '../query'
-import { can, state, toast } from '../store'
+import { can, siteApi, state, toast } from '../store'
 import Loading from '../components/Loading.vue'
 
 const route = useRoute()
@@ -27,7 +27,7 @@ const types = computed(() => listQ.data.value?.types || {})
 const current = computed(() => list.value.find((x) => x.uid === route.query.d) || list.value[0] || null)
 const dashQ = useQuery(() => (current.value ? `/api/dashboards/${current.value.uid}` : null), { staleMs: 10000 })
 const dash = computed(() => dashQ.data.value)
-const dataQ = useQuery('/api/dashboard', { staleMs: 10000, onError: (e) => toast(e.message, 'error') })
+const dataQ = useQuery(() => siteApi('/api/dashboard'), { staleMs: 10000, onError: (e) => toast(e.message, 'error') })
 const d = computed(() => dataQ.data.value)
 const widgetsQ = useQuery('/api/widgets', { staleMs: 30000 })
 

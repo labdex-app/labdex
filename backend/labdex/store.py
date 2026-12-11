@@ -1077,15 +1077,16 @@ def host_index() -> list[dict]:
     """Every host in name order with what list views need, built once per inventory revision.
 
     Entries are shared between requests: never mutate them, copy ("dict(e['host'])").
+    Inside a site scope (sites.scoped, /api/sites/<site>/…) only that site's hosts.
     {"host": host_to_dict, "facts": rbac facts, "net": primary network name or None,
      "zone_long", "name_ok", "links"}
     """
-    from . import cache, rbac
+    from . import cache, rbac, sites
 
     def build():
         out = []
         name_re = naming.hostname_re()
-        for h in db.session.scalars(db.select(Host).order_by(Host.name)):
+        for h in db.session.scalars(sites.hosts(db.select(Host).order_by(Host.name))):
             d = host_to_dict(h) | {"uid": h.uid}
             prim = naming.primary_interface(h) or next((i for i in h.interfaces if i.network), None)
             out.append({

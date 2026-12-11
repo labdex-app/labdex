@@ -5,7 +5,7 @@ import FilterSelect from '../components/FilterSelect.vue'
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-import { ago, stamp, toast } from '../store'
+import { ago, siteApi, stamp, toast } from '../store'
 import Diff from '../components/Diff.vue'
 import Loading from '../components/Loading.vue'
 import Pager from '../components/Pager.vue'
@@ -34,7 +34,7 @@ async function loadNet() {
   if (!net.value) { netData.value = null; return }
   loading.value = true
   try {
-    netData.value = await api.get(`/api/history/changes?since=${encodeURIComponent(net.value)}`)
+    netData.value = await api.get(siteApi(`/api/history/changes?since=${encodeURIComponent(net.value)}`))
   } catch (e) {
     toast(e.message, 'error')
   } finally {
@@ -62,7 +62,7 @@ async function load(p = 0) {
   try {
     if (p === 0) starts = [null]
     const before = starts[p] ? `&before=${starts[p]}` : ''
-    const rows = await api.get(`/api/history?limit=${PAGE}&${qs.value}${extra.value}${before}`)
+    const rows = await api.get(siteApi(`/api/history?limit=${PAGE}&${qs.value}${extra.value}${before}`))
     events.value = rows
     page.value = p
     more.value = rows.length === PAGE

@@ -5,7 +5,7 @@ import re
 
 from flask import current_app, g, jsonify, request
 
-from .. import audit, rbac
+from .. import audit, rbac, sites
 from ..models import Integration, Job, db
 from ..plugins import catalog, installer
 from ..plugins import coerce_settings, jobs, public_fields, public_settings, resolved_settings
@@ -166,7 +166,7 @@ def _site_of(data: dict, spec) -> tuple[str, dict | None]:
 @bp.get("/integrations")
 def list_integrations():
     p = g.principal
-    rows = db.session.scalars(db.select(Integration).order_by(Integration.name))
+    rows = db.session.scalars(sites.integrations(db.select(Integration).order_by(Integration.name)))  # /api/sites/<site>/integrations
     return jsonify([instance_dict(i) for i in rows if p.can("integration", "view", _facts(i.name))])
 
 
@@ -320,6 +320,8 @@ def _job(job_id: int, action="view") -> Job:
 def list_jobs():
     p = g.principal
     q = db.select(Job).order_by(Job.id.desc())
+    if sites.current():  # /api/sites/<site>/jobs: runs of that site's integrations and of those for every site
+        q = q.where(Job.integration_id.in_(sites.integrations(db.select(Integration.id))))
     if request.args.get("status"):  # one status, or several: status=planned,approved
         q = q.where(Job.status.in_([x for x in request.args["status"].split(",") if x]))
     if request.args.get("mode"):  # the Changes page asks for plans only, so runs can't push them off the first page

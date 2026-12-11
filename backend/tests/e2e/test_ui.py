@@ -640,8 +640,10 @@ def test_pin_a_host_and_hide_a_page(page, server):
 def test_agents_page(page, server, tmp_path):
     token = page.evaluate("""async () => (await (await fetch('/api/hosts/srv-vm-dns-01/agent/token', {method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}, body: '{}'})).json()).token""")
-    status = page.evaluate("""async (t) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: []})})).status""", token)
+    from labdex.agent import core
+    _, csr = core.new_request()  # client certificates are required by default (#122)
+    status = page.evaluate("""async ([t, csr]) => (await fetch('/api/agents/enrol', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: t, hostname: 'dns01', version: '0.1.0', allow: [], csr})})).status""", [token, csr])
     assert status == 200
     page.goto(server + "/agents")
     page.wait_for_selector("td >> text=srv-vm-dns-01")
@@ -715,3 +717,39 @@ def test_retry_keeps_the_error_until_it_knows(server):
         p.wait_for_selector("main.signin")
         assert p.evaluate("window.__views") == ["error", "signin"]
         browser.close()
+
+
+def test_site_in_the_address(page, server):
+    """The switcher puts the site in the path (/sites/public/hosts); pages show only that site, links
+    inside the app keep it, and addresses from before (/hosts?site=public) move there."""
+    post = """async ([url, body, method]) => (await fetch(url, {method: method || 'POST', body: body ? JSON.stringify(body) : undefined,
+        headers: {'Content-Type': 'application/json', 'X-Requested-With': 'labdex'}})).status"""
+    assert page.evaluate(post, ["/api/sites", {"code": "public", "name": "Public"}]) == 201
+    assert page.evaluate(post, ["/api/networks", {"name": "contabo", "site": "public", "zone": "DMZ_TC", "prefix4": "203.0.113.0/24"}]) == 201
+    assert page.evaluate(post, ["/api/hosts", {"name": "srv-vm-oak-01", "site": "public", "zone": "DMZ_TC",
+                                               "interfaces": [{"network": "contabo", "ip4": "203.0.113.11", "primary": True}]}]) == 201
+    try:
+        page.goto(server + "/")
+        page.select_option(".siteswitch select", "public")
+        page.wait_for_url(f"{server}/sites/public")
+        page.wait_for_selector(".kpi >> text=Hosts online")
+        page.click(".kpi:has-text('Hosts online')")  # a plain /hosts link keeps the site
+        page.wait_for_url(f"{server}/sites/public/hosts")
+        page.click(".tabs >> text=Virtual")
+        page.wait_for_selector("td >> text=srv-vm-oak-01")
+        assert page.locator("table tbody tr").count() == 1
+        page.click(".side a.nl >> text=Inbox")
+        page.wait_for_url(f"{server}/sites/public/lint")
+        page.goto(server + "/networks?site=public")  # an address from before sites were in the path
+        page.wait_for_url(f"{server}/sites/public/networks")
+        page.wait_for_selector("td >> text=contabo")
+        assert page.locator("table tbody tr").count() == 1
+        page.select_option(".siteswitch select", "")
+        page.wait_for_url(f"{server}/networks")
+        page.locator("table tbody tr").nth(1).wait_for()  # every site's networks again
+        page.goto(server + "/sites/nowhere/hosts")  # a site that doesn't exist: every site
+        page.wait_for_url(f"{server}/hosts")
+    finally:
+        page.evaluate(post, ["/api/hosts/srv-vm-oak-01", None, "DELETE"])
+        page.evaluate(post, ["/api/networks/contabo", None, "DELETE"])
+        page.evaluate(post, ["/api/sites/public", None, "DELETE"])
