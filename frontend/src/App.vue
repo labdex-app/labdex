@@ -11,7 +11,7 @@ import { setTextSize, setTheme, textSize, theme } from './theme'
 import ConfirmHost from './components/ConfirmHost.vue'
 import Login from './views/Login.vue'
 import { SECTIONS, entryFor } from './nav'
-import { isPinned, loadAuth, loadMeta, loadNav, loadSidebar, pendingHere, refreshBar, refreshLint, refreshPending, setSite, stamp, startEvents, state, stopEvents, togglePin } from './store'
+import { SITED, barePath, isPinned, loadAuth, loadMeta, loadNav, loadSidebar, pendingHere, refreshBar, refreshLint, refreshPending, setSite, sitePath, stamp, startEvents, state, stopEvents, togglePin } from './store'
 
 const KEEP = ['Hosts', 'Networks', 'Services', 'Patches', 'Agents', 'Aliases', 'Lint', 'Dns', 'Discovery', 'History'] // pages kept alive between visits
 
@@ -53,16 +53,23 @@ const live = computed(() => {
 const LIVE_DOT = { up: 'ok', down: 'err', degraded: 'warn' }
 const pinActive = (p) => route.fullPath === p.to || route.path === p.to
 
-// the site switcher: pages that can filter by site get it in their link
+// the site switcher: a page that shows one site moves to that site's address (/sites/home/hosts)
 const sites = computed(() => state.meta?.sites || [])
 const siteName = computed(() => sites.value.find((x) => x.code === state.site)?.name || 'All sites')
-const SITED = ['/hosts', '/networks']
-const link = (to) => (state.site && SITED.includes(to) ? { path: to, query: { site: state.site } } : to)
+const link = (to) => sitePath(to)
+const bareHere = () => barePath(route.path)
 function pickSite(code) {
   setSite(code)
-  if (SITED.includes(route.path)) router.replace({ query: { ...route.query, site: code || undefined } })
+  if (SITED.includes(bareHere())) router.push({ path: sitePath(bareHere(), code), query: route.query })
 }
-watch(sites, (list) => { if (state.site && list.length && !list.some((x) => x.code === state.site)) setSite('') })
+// a site that's gone (deleted, or a typo in the address): back to every site
+watch([sites, () => route.params.site], ([list]) => {
+  if (state.site && list.length && !list.some((x) => x.code === state.site)) {
+    setSite('')
+    if (route.params.site) router.replace({ path: bareHere(), query: route.query })
+  }
+})
+watch(() => state.site, () => refreshLint()) // the Inbox badge counts the picked site's findings
 
 // the item's own name for the last crumb: pages put it first in the window title ("web-01 · Host · labdex"),
 // while the address holds its stable id
@@ -73,7 +80,7 @@ onMounted(() => {
   if (el) new MutationObserver(readTitle).observe(el, { childList: true, characterData: true, subtree: true })
 })
 
-const entry = computed(() => entryFor(route.path))
+const entry = computed(() => entryFor(barePath(route.path)))
 
 // the star in the top bar pins what's on screen: an item, a page, or a filtered list (a saved view)
 const here = computed(() => {
@@ -90,7 +97,7 @@ const here = computed(() => {
 const canPin = computed(() => route.path !== '/' && route.params.name !== 'new' && !route.path.startsWith('/account/sidebar'))
 const active = (i) => entry.value === i
 const tabs = computed(() => (entry.value?.tabs || []).filter((t) => shows(t.show)))
-const tabOn = (t) => route.path === t.to || route.path.startsWith(`${t.to}/`)
+const tabOn = (t) => { const p = barePath(route.path); return p === t.to || p.startsWith(`${t.to}/`) }
 // site / area / page / item, like a path on a drawing
 const crumbs = computed(() => {
   const out = [{ label: siteName.value }]
@@ -333,7 +340,7 @@ onMounted(() => { start(); window.addEventListener('keydown', sideKey) })
         </div>
         <!-- an area made of several pages (Physical: racks, cables, labels) shows them as tabs -->
         <nav v-if="tabs.length > 1 && !$route.params.name && !$route.params.id" class="areatabs" :aria-label="entry.label">
-          <RouterLink v-for="t in tabs" :key="t.to" :to="t.to" active-class="" exact-active-class="" :class="{ on: tabOn(t) }"
+          <RouterLink v-for="t in tabs" :key="t.to" :to="link(t.to)" active-class="" exact-active-class="" :class="{ on: tabOn(t) }"
                       :aria-current="tabOn(t) ? 'page' : undefined">{{ t.label }}</RouterLink>
         </nav>
         <!-- List pages stay alive: back from a host is instant and keeps scroll, filters and the cached rows.

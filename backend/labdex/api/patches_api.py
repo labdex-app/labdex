@@ -12,7 +12,7 @@ def list_patches():
     """Every visible host with its merged patch state; ?site= for one site, ?state=security|reboot|… to filter."""
     p = g.principal
     want = request.args.get("state", "")
-    site = request.args.get("site", "")
+    site = request.args.get("site", "") or sites.current()  # ?site= or /api/sites/<site>/patches
     with sites.scoped(site):
         states = patches.overview()
     rows, visible = [], {}

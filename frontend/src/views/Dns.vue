@@ -4,10 +4,10 @@ import FilterSelect from '../components/FilterSelect.vue'
 import { computed, ref, watch } from 'vue'
 import Pager from '../components/Pager.vue'
 import { useQuery } from '../query'
-import { toast } from '../store'
+import { siteApi, toast } from '../store'
 import Loading from '../components/Loading.vue'
 
-const query = useQuery('/api/dns', { staleMs: 30000, onError: (e) => toast(e.message, 'error') })
+const query = useQuery(() => siteApi('/api/dns'), { staleMs: 30000, onError: (e) => toast(e.message, 'error') })
 const d = computed(() => query.data.value)
 const loading = computed(() => query.loading.value && !d.value)
 const tab = ref('')

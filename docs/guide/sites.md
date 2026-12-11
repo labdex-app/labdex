@@ -29,11 +29,45 @@ unless you pick another one; the arrows reorder the list.
 
 With two or more sites:
 
+- the sidebar has a **site switcher**, and the address says which site a page shows (below);
 - the host and network forms have a **Site** field, and a host only offers the networks of its site;
-- the **Hosts** page has a *Site* filter, `site:public` in the search box and *Group by › site*;
-- the **Networks** page has a site picker;
-- read endpoints take `?site=`: `GET /api/dns?site=public` lists only the public records,
-  `GET /api/aliases?site=home` only the home aliases.
+- the **Hosts** page has `site:public` in the search box and *Group by › site*.
+
+## One site at a time
+
+Pages that show one site's things live under the site's address, like a tenant:
+`/sites/public/hosts` lists the public hosts, `/hosts` the hosts of every site. Picking a site in
+the switcher moves the page you're on to that address, and links inside labdex keep it, so the
+*Show them* link on the Overview of `/sites/public` opens `/sites/public/hosts`. A bookmark or a
+shared link opens the site it names. Labdex remembers the site you used last and opens the
+Overview on it.
+
+These pages follow the site: Overview, Inbox (checks and discovery), Hosts, Networks, Services,
+Topology, Aliases, DNS, Updates, Agents, Workloads, Changes and Activity. In a site:
+
+- the Overview counts that site's hosts, networks, plans, failed runs and changes;
+- checks list the findings of that site's hosts and networks, and the shared ones (custom aliases,
+  features); they're always checked on the whole inventory;
+- discovery lists what was seen on that site's hosts and in its networks; an address outside every
+  network shows in every site;
+- plans, runs and integrations are those of the site and those that work for every site (backups);
+- Activity lists the changes to that site's hosts, networks and integrations, and to what every
+  site shares (zones, features, users, settings).
+
+Zones, naming, features, racks, settings and a single host's or network's page are the same in
+every site and have no site in their address.
+
+The API answers the same way under `/api/sites/<site>/…`: `GET /api/sites/public/dns` lists the
+public records, `GET /api/sites/home/dashboard` the home Overview. That works for `agents`,
+`aliases`, `dashboard`, `discovery`, `dns`, `history`, `hosts`, `integrations`, `jobs`, `lint`,
+`nav`, `networks`, `patches`, `search`, `services`, `topology` and `workloads`, for reads only; a
+site that doesn't exist answers 404. The older `?site=public` still works on reads.
+
+Addresses from before sites were in the path move by themselves: `/hosts?site=public` opens
+`/sites/public/hosts`, and `/sites/<a site that's gone>/hosts` opens `/hosts`.
+
+A site in the address narrows what you see; it never widens it. What a user may see still comes
+from their roles (see *Roles* below).
 
 A site can only be deleted when it's empty, and the last site can't be deleted at all.
 
