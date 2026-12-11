@@ -87,7 +87,11 @@ def export_dict(site: str | None = None) -> dict:
     meta = store.meta()
     out_nets = []
     for n in nets:
+        if site and n.site != site:  # an overlay of another site: that site's file lists it
+            continue
         d = store.network_to_dict(n)
+        if d["role"] == "lan":
+            d.pop("role")
         if site or d["site"] == default_site:
             d.pop("site")
         in_dns = d.pop("in_dns")
@@ -124,7 +128,7 @@ def export_dict(site: str | None = None) -> dict:
         **({"tags": tags} if (tags := [_clean({"name": t.name, "colour": t.colour, "description": t.description})
                                        for t in db.session.scalars(db.select(Tag).order_by(Tag.name)) if t.colour or t.description]) else {}),
         "fun_pools": [funpools.export_dict(p) for p in db.session.scalars(db.select(FunPool).order_by(FunPool.name))],
-        **({"racks": rk} if (rk := [_rack_export(r) for r in db.session.scalars(db.select(Rack).order_by(Rack.site, Rack.position, Rack.name))]) else {}),
+        **({"racks": rk} if (rk := [_rack_export(r) for r in db.session.scalars(db.select(Rack).order_by(Rack.room, Rack.position, Rack.name))]) else {}),
         "networks": out_nets,
         "features": [_clean(features.to_dict(f)) | {"path": f.path} for f in db.session.scalars(db.select(Feature).order_by(Feature.path))],
         "hosts": out_hosts,

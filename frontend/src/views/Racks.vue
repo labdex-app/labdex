@@ -20,12 +20,12 @@ const router = useRouter()
 const q = useQuery('/api/racks', { onError: (e) => toast(e.message, 'error') })
 const all = computed(() => q.data.value?.racks || [])
 const canEdit = computed(() => !!q.data.value?.can_edit)
-const site = ref(route.query.site || null)
-const sites = computed(() => [...new Set(all.value.map((r) => r.site).filter(Boolean))].sort())
-const shown = computed(() => all.value.filter((r) => (!site.value || r.site === site.value) && (!route.query.rack || r.uid === route.query.rack)))
-const bySite = computed(() => {
+const room = ref(route.query.room || route.query.site || null)
+const rooms = computed(() => [...new Set(all.value.map((r) => r.room).filter(Boolean))].sort())
+const shown = computed(() => all.value.filter((r) => (!room.value || r.room === room.value) && (!route.query.rack || r.uid === route.query.rack)))
+const byRoom = computed(() => {
   const g = new Map()
-  for (const r of shown.value) { const k = r.site || ''; if (!g.has(k)) g.set(k, []); g.get(k).push(r) }
+  for (const r of shown.value) { const k = r.room || ''; if (!g.has(k)) g.set(k, []); g.get(k).push(r) }
   return [...g.entries()]
 })
 
@@ -96,13 +96,13 @@ const placeErr = computed(() => { const e = dlg.value?.errors || {}; return e.ra
 
 // ------------------------------------------------------------ racks themselves
 const rackDlg = ref(null)
-function newRack() { rackDlg.value = { name: '', site: site.value || '', units: 42, description: '', uid: null, errors: {} } }
+function newRack() { rackDlg.value = { name: '', room: room.value || '', units: 42, description: '', uid: null, errors: {} } }
 function editRack(r) { rackDlg.value = { ...r, errors: {} } }
 async function saveRack() {
   const d = rackDlg.value
   busy.value = true
   try {
-    const body = { name: d.name, site: d.site, units: d.units, description: d.description }
+    const body = { name: d.name, room: d.room, units: d.units, description: d.description }
     if (d.uid) await api.put(`/api/racks/${d.uid}`, body)
     else await api.post('/api/racks', body)
     rackDlg.value = null
@@ -116,7 +116,7 @@ async function removeRack(r) {
   if (!(await confirm({ title: `Delete the rack ${r.name}?`, body: r.hosts.length ? `${r.hosts.length} host(s) in it stay in the inventory, out of any rack.` : 'It’s empty.', action: 'Delete', danger: true }))) return
   try { await api.del(`/api/racks/${r.uid}`); q.refresh() } catch (e) { toast(e.message, 'error') }
 }
-const setSite = (v) => { site.value = v; router.replace({ query: v ? { site: v } : {} }) }
+const setRoom = (v) => { room.value = v; router.replace({ query: v ? { room: v } : {} }) }
 </script>
 
 <template>
@@ -127,8 +127,8 @@ const setSite = (v) => { site.value = v; router.replace({ query: v ? { site: v }
       <span class="grow"></span>
       <button v-if="canEdit" class="btn primary" @click="newRack"><Plus :size="15" /> Rack</button>
     </div>
-    <div v-if="sites.length > 1 || route.query.rack" class="filters">
-      <FilterSelect :model-value="site" label="Site" :options="sites" @update:model-value="setSite" />
+    <div v-if="rooms.length > 1 || route.query.rack" class="filters">
+      <FilterSelect :model-value="room" label="Room" :options="rooms" @update:model-value="setRoom" />
       <RouterLink v-if="route.query.rack" to="/racks" class="btn small ghost">All racks</RouterLink>
     </div>
 
@@ -139,8 +139,8 @@ const setSite = (v) => { site.value = v; router.replace({ query: v ? { site: v }
       <div v-if="canEdit" class="e-acts"><button class="btn primary" @click="newRack"><Plus :size="15" /> Rack</button></div>
     </div>
 
-    <section v-for="[s, list] in bySite" :key="s" class="site">
-      <h2 v-if="s || bySite.length > 1" class="sitename">{{ s || 'No site' }}</h2>
+    <section v-for="[s, list] in byRoom" :key="s" class="room">
+      <h2 v-if="s || byRoom.length > 1" class="roomname">{{ s || 'No room' }}</h2>
       <div class="racks">
         <article v-for="r in list" :key="r.uid" class="card rack">
           <header class="rh">
@@ -215,10 +215,10 @@ const setSite = (v) => { site.value = v; router.replace({ query: v ? { site: v }
     <Modal v-if="rackDlg" :title="rackDlg.uid ? `Edit ${rackDlg.name}` : 'New rack'" :busy="busy" @close="rackDlg = null">
       <div class="g3">
         <Field label="Name" :error="rackDlg.errors.name"><input v-model.trim="rackDlg.name" placeholder="R1"></Field>
-        <Field label="Site" hint="Room or building; groups racks"><input v-model.trim="rackDlg.site" list="rack-sites" placeholder="Basement"></Field>
+        <Field label="Room" hint="Room or building; groups racks"><input v-model.trim="rackDlg.room" list="rack-rooms" placeholder="Basement"></Field>
         <Field label="Units" :error="rackDlg.errors.units"><input v-model.number="rackDlg.units" type="number" min="1" max="60"></Field>
       </div>
-      <datalist id="rack-sites"><option v-for="s in sites" :key="s" :value="s" /></datalist>
+      <datalist id="rack-rooms"><option v-for="s in rooms" :key="s" :value="s" /></datalist>
       <Field label="Notes"><input v-model="rackDlg.description" placeholder="Patch panel at the top, PDU on the rear"></Field>
       <template #foot>
         <button class="btn" @click="rackDlg = null">Cancel</button>
@@ -229,8 +229,8 @@ const setSite = (v) => { site.value = v; router.replace({ query: v ? { site: v }
 </template>
 
 <style scoped>
-.site + .site { margin-top: 26px; }
-.sitename { font-size: calc(15px * var(--text)); margin: 0 0 10px; }
+.room + .room { margin-top: 26px; }
+.roomname { font-size: calc(15px * var(--text)); margin: 0 0 10px; }
 .racks { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
 .rack { margin: 0; padding: 14px 16px; width: 520px; max-width: 100%; }
 .rh { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 10px; }

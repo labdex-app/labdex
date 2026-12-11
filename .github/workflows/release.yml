@@ -1,81 +1,43 @@
 name: Release
 
-# Publish a GitHub release tagged with the version in the code (v1.23.0, or v1.23.0-1 for
-# a hotfix; web UI, or `gh release create v1.23.0 --target main --notes ""`). This builds:
+# Starts when the maintainer pushes a version tag (v1.23.0, or v1.23.0-1 for a hotfix) on main or
+# a release/X.Y branch: `mason release tag` (or `git tag v1.23.0 && git push origin v1.23.0`).
+# Nobody creates a release or a v* tag in the GitHub web UI (handbook, core/releases.md): this
+# workflow creates the release itself, after everything is built and signed. It builds:
 #   ghcr.io/<owner>/labdex:1.23.0, :1.23, :1 and :latest for amd64 and arm64, signed with
 #   cosign (keyless, this workflow's identity) with an SPDX SBOM attached as an attestation;
 #   on the release: labdex's source archive (not the plugins), the Python wheel and sdist, their
-#   SBOM, CHANGELOG.md and a cosign bundle for each file. The description gets this version's
-#   CHANGELOG.md section, below anything you wrote.
+#   SBOM, CHANGELOG.md and a cosign bundle for each file. The notes are this version's
+#   CHANGELOG.md section. Then this version's docs are published (docs.yml).
+#
+# Every action is pinned to a commit (a moved tag must not get this workflow's signing identity),
+# each job gets only the permissions it needs, and release builds use no build cache, so nothing
+# another workflow wrote can end up in a signed image.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
 
-permissions:
-  contents: write
-  packages: write
-  id-token: write
-  attestations: write
+permissions: {}  # each job asks for what it needs
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  # each architecture builds on a runner of its own kind (no emulation), pushed by digest only
-  build:
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - {arch: amd64, runner: ubuntu-24.04}
-          - {arch: arm64, runner: ubuntu-24.04-arm}
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Point labdex at this owner's official Marketplace (labdex-plugins)
-        run: echo "https://${GITHUB_REPOSITORY_OWNER}.github.io/labdex-plugins/index.json" > backend/labdex/keys/official/index.url
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          build-args: ANSIBLE=1
-          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/labdex,push-by-digest=true,name-canonical=true,push=true
-          # layers come from the last release's build of this architecture (kept as :buildcache-<arch>),
-          # so a release only rebuilds what changed; the GitHub Actions cache is a second source
-          cache-from: |
-            type=registry,ref=ghcr.io/${{ github.repository_owner }}/labdex:buildcache-${{ matrix.arch }}
-            type=gha,scope=${{ matrix.arch }}
-          cache-to: |
-            type=registry,ref=ghcr.io/${{ github.repository_owner }}/labdex:buildcache-${{ matrix.arch }},mode=max
-            type=gha,scope=${{ matrix.arch }},mode=max
-      - run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: digest-${{ matrix.arch }}
-          path: digests/*
-          retention-days: 1
-
-  # one multi-arch image under the version's tags, then signed with its SBOM
-  image:
+  # before anything is built: the tag matches the code and sits on main or a release branch;
+  # the `release` environment is where the maintainer approves the run (add a required reviewer there)
+  check:
     runs-on: ubuntu-24.04
-    needs: build
+    environment: release
+    permissions:
+      contents: read
     outputs:
-      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.version.outputs.tags }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: sigstore/cosign-installer@v3
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
       # labdex versions are MAJOR.MINOR.SUB(-N): a "-N" hotfix comes after its release
       # (SemVer would call it a pre-release and skip the floating tags), so the tags are ours
       - id: version
@@ -89,11 +51,80 @@ jobs:
           code = open("backend/labdex/__init__.py").read()
           have = re.search(r'__version__ = "([^"]+)"', code).group(1)
           if raw != f"v{have}":
-              raise SystemExit(f"::error::the release's tag is {raw!r}, but the code on that commit is labdex {have}: "
+              raise SystemExit(f"::error::the tag is {raw!r}, but the code on that commit is labdex {have}: "
                                f"tag it v{have} (or bump the version first, backend/tools/bump.py)")
           print("tags=" + " ".join(v.docker_tags(have)))
           PY
-      - uses: actions/download-artifact@v8
+      - name: The tagged commit is on main or a release branch
+        run: |
+          branches="$(git branch -r --contains "$GITHUB_SHA" --format '%(refname:short)' | grep -E '^origin/(main|release/[0-9]+\.[0-9]+)$' || true)"
+          if [ -z "$branches" ]; then
+            echo "::error::$GITHUB_REF_NAME is not on main or a release/X.Y branch"; exit 1
+          fi
+          echo "$branches"
+
+  # each architecture builds on a runner of its own kind (no emulation), pushed by digest only
+  build:
+    needs: check
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Point labdex at this owner's official Marketplace (labdex-plugins)
+        run: echo "https://${GITHUB_REPOSITORY_OWNER}.github.io/labdex-plugins/index.json" > backend/labdex/keys/official/index.url
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          build-args: ANSIBLE=1
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/labdex,push-by-digest=true,name-canonical=true,push=true
+          # from scratch: a signed release never takes layers from a cache another run could write
+          no-cache: true
+      - run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  # one multi-arch image under the version's tags, then signed with its SBOM
+  image:
+    runs-on: ubuntu-24.04
+    needs: [check, build]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write  # cosign keyless signing
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
           path: digests
@@ -102,14 +133,14 @@ jobs:
         name: Join the architectures under the version's tags
         env:
           REPO: ghcr.io/${{ github.repository_owner }}/labdex
-          TAGS: ${{ steps.version.outputs.tags }}
+          TAGS: ${{ needs.check.outputs.tags }}
         run: |
           args=""; for t in $TAGS; do args="$args -t $REPO:$t"; done
           docker buildx imagetools create $args $(cd digests && printf "$REPO@sha256:%s " *)
           first=$(echo $TAGS | cut -d' ' -f1)
           echo "digest=$(docker buildx imagetools inspect "$REPO:$first" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')" >> "$GITHUB_OUTPUT"
       - name: SBOM of the image
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ghcr.io/${{ github.repository_owner }}/labdex@${{ steps.build.outputs.digest }}
           format: spdx-json
@@ -121,7 +152,7 @@ jobs:
         run: |
           cosign sign --yes "$IMAGE"
           cosign attest --yes --type spdxjson --predicate labdex-image.spdx.json "$IMAGE"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-sbom
           path: labdex-image.spdx.json
@@ -129,19 +160,22 @@ jobs:
   files:
     runs-on: ubuntu-24.04
     needs: image
+    permissions:
+      contents: write  # creates the release
+      id-token: write  # cosign keyless signing
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Point labdex at this owner's official Marketplace (labdex-plugins)
         run: echo "https://${GITHUB_REPOSITORY_OWNER}.github.io/labdex-plugins/index.json" > backend/labdex/keys/official/index.url
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
       - name: Build the UI, the wheel and the archives
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -152,13 +186,13 @@ jobs:
           git archive --format=tar.gz --prefix="labdex-${version}/" -o "dist/labdex-${version}-source.tar.gz" HEAD
           cp CHANGELOG.md dist/CHANGELOG.md
       - name: SBOM of the Python package
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: backend
           format: spdx-json
           output-file: dist/labdex-python.spdx.json
           upload-release-assets: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image-sbom
           path: dist
@@ -168,22 +202,27 @@ jobs:
           for f in *; do cosign sign-blob --yes --bundle "$f.bundle" "$f" > /dev/null; done
           sha256sum * > SHA256SUMS
           cosign sign-blob --yes --bundle SHA256SUMS.bundle SHA256SUMS > /dev/null
-      - name: Attach to the release
+      - name: Create the release with the files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BODY: ${{ github.event.release.body }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-          # the description: what you wrote, then this version's CHANGELOG.md section (once)
+          # the notes: this version's CHANGELOG.md section
           python3 - <<'PY'
           import os, re
           v = os.environ["GITHUB_REF_NAME"].removeprefix("v")
           m = re.search(rf"^## {re.escape(v)}\s*\n(.*?)(?=^## |\Z)", open("CHANGELOG.md").read(), re.M | re.S)
           section = m.group(1).strip() if m else ""
-          body = os.environ.get("BODY", "").strip()
-          parts = [body] if body else []
-          if section and section not in body:
-              parts.append(f"## Changes in {v}\n\n{section}" if body else section)
-          open("notes.md", "w").write("\n\n".join(parts) or "See CHANGELOG.md")
+          open("notes.md", "w").write(section or "See CHANGELOG.md")
           PY
-          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          # a draft until every file is attached, then published in one step (releases are immutable)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  # this version's docs, once the release is out
+  docs:
+    needs: files
+    permissions:
+      contents: write  # mike commits to gh-pages
+    uses: ./.github/workflows/docs.yml
+    with:
+      tag: ${{ github.ref_name }}

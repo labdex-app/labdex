@@ -131,7 +131,7 @@ const print = () => window.print()
         <template v-else>
           <div class="pick-list">
             <label v-for="r in racks" :key="r.uid" class="check tick small"><input type="checkbox" :checked="chosenRacks.has(r.uid)" @change="toggle('rack', r.uid)">
-              <b>{{ r.name }}</b> <span class="muted">{{ r.site }}</span></label>
+              <b>{{ r.name }}</b> <span class="muted">{{ r.room }}</span></label>
             <p v-if="!racks.length" class="small muted">No racks yet.</p>
           </div>
         </template>

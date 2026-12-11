@@ -15,7 +15,7 @@ const errors = ref({})
 const busy = ref(false)
 const open = ref(false)
 const noGit = () => ({ url: '', branch: 'main', path: '', mode: 'commit', poll: 5, token_ref: '' })
-const blank = () => ({ code: '', name: '', description: '', colour: '', git: noGit(), _orig: null })
+const blank = () => ({ code: '', name: '', description: '', colour: '', shared: false, git: noGit(), _orig: null })
 const refs = ref([]) // vault fields that may hold a git token
 const form = reactive(blank())
 const cleanCode = (t) => String(t || '').trim().toLowerCase().replace(/[\s_.]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '')
@@ -148,6 +148,7 @@ const hookUrl = (s) => `${location.origin}${s.git.hook_url}`
         </div>
         <Field label="Colour" :error="errors.colour"><ColourPicker v-model="form.colour" /></Field>
         <Field label="Description"><input v-model="form.description" placeholder="Contabo nodes and Cloudflare records"></Field>
+        <label class="check"><input v-model="form.shared" type="checkbox"> Shared: hosts of every site can have addresses in its networks (a mesh VPN such as NetBird)</label>
         <h4 class="sub">Git source</h4>
         <p class="muted small">The site's file lives in a repository: labdex imports new commits and commits edits made here.</p>
         <Field label="Repository" :error="errors['git.url']" hint="https://… (empty: no git source)">

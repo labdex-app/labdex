@@ -48,6 +48,8 @@ ARG TOFU_SHA256_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e
 ARG TOFU_SHA256_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
 # the CLI and the SDK move together
 ARG PULUMI_VERSION=3.276.0
+ARG PULUMI_SHA256_AMD64=99f6b4626be083a3326517a46ba33b995f44812058143a018d9dffaa027ec3bf
+ARG PULUMI_SHA256_ARM64=dbf8d1efd39f3fc3f0d9cefa37c6caba8fdf937562dbaa93b6c284ded4f2c904
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LABDEX_DATA=/data \
@@ -76,9 +78,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends nmap git openss
       && python -c "import zipfile; zipfile.ZipFile('/tmp/tofu.zip').extract('tofu', '/usr/local/bin')" \
       && chmod 0755 /usr/local/bin/tofu && rm /tmp/tofu.zip; fi \
  && if [ "$PULUMI" = "1" ]; then pip install --no-cache-dir "pulumi==${PULUMI_VERSION}" "pulumi-cloudflare>=6,<7" \
-      && arch="$(dpkg --print-architecture | sed 's/amd64/x64/')" \
-      && python -c "import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1]).read())" \
-         "https://get.pulumi.com/releases/sdk/pulumi-v${PULUMI_VERSION}-linux-${arch}.tar.gz" | tar -xz -C /opt \
+      && arch="$(dpkg --print-architecture)" \
+      && sum="$([ "$arch" = arm64 ] && echo "$PULUMI_SHA256_ARM64" || echo "$PULUMI_SHA256_AMD64")" \
+      && python -c "import sys, urllib.request; open(sys.argv[2], 'wb').write(urllib.request.urlopen(sys.argv[1]).read())" \
+         "https://github.com/pulumi/pulumi/releases/download/v${PULUMI_VERSION}/pulumi-v${PULUMI_VERSION}-linux-$(echo "$arch" | sed 's/amd64/x64/').tar.gz" /tmp/pulumi.tar.gz \
+      && echo "${sum}  /tmp/pulumi.tar.gz" | sha256sum -c - \
+      && tar -xzf /tmp/pulumi.tar.gz -C /opt && rm /tmp/pulumi.tar.gz \
       && ln -s /opt/pulumi/* /usr/local/bin/; fi \
  && rm -rf labdex build *.egg-info \
  && useradd --system --uid 10001 --home-dir /data labdex \

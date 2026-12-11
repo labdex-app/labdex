@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Release pipeline hardening.** Every GitHub Action is pinned to a commit, and each job gets only
+  the permissions it needs. A release now starts from a pushed `v*` tag on `main` or a
+  `release/X.Y` branch (not a release made in the web UI), waits for approval in the `release`
+  environment, builds the image without a build cache, and creates the GitHub release itself once
+  everything is signed. The image's Pulumi CLI (`PULUMI=1`) is checked against its sha256, like
+  SOPS and OpenTofu.
 - **Sites in the address.** Every page that shows one site's things lives under
   `/sites/<site>/…`, like a tenant: `/sites/public/hosts`, `/sites/home/lint`. The switcher moves
   the page to its site's address and links keep it; `/hosts` shows every site. The Overview,
@@ -40,6 +46,13 @@
   (`labdex/<old>.yaml`) moves to `labdex/<new>.yaml` and its sync starts over there; the old
   file stays in the repository until you delete it. A webhook URL contains the code: update it
   on the git side.
+- **Shared sites and network roles.** A site can be *shared*: hosts of every site can have
+  addresses in its networks, and every site's outputs see them. That's for a mesh VPN across
+  sites (a `global` site with `netbird` and `tailscale`). Networks have a role: `lan`
+  (default), `transit`, `loopback`, `wan` or `overlay`.
+- **Racks are grouped by room.** The rack field that grouped racks was called *site*, which
+  clashed with sites. It's *room* now, in the UI, the API and files (`room:`); `site:` from
+  older files and API clients still works.
 - **Prompt label and colour.** The label in the shell prompt is a setting now (Settings ›
   General › *Prompt label*, default `{name} · {zone}` as before), with tokens for the host's
   site, zone, area and zone segment (lower case: `{site}/{area}/{segment}` → `home/iot/cam`), fun
