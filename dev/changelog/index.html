@@ -7810,14 +7810,21 @@
 <p>Docs: for Ansible through the agent, the host's sudo rule is the gate for become.</p>
 </li>
 <li>
-<p><strong>Prompt label and colour.</strong> The label in the shell prompt is a setting now (Settings ›
+<p><strong>Shared sites and network roles.</strong> A site can be <em>shared</em>: hosts of every site can have
+  addresses in its networks, and every site's outputs see them. That's for a mesh VPN across
+  sites (a <code>global</code> site with <code>netbird</code> and <code>tailscale</code>). Networks have a role: <code>lan</code>
+  (default), <code>transit</code>, <code>loopback</code>, <code>wan</code> or <code>overlay</code>.</p>
+</li>
+<li><strong>Racks are grouped by room.</strong> The rack field that grouped racks was called <em>site</em>, which
+  clashed with sites. It's <em>room</em> now, in the UI, the API and files (<code>room:</code>); <code>site:</code> from
+  older files and API clients still works.</li>
+<li><strong>Prompt label and colour.</strong> The label in the shell prompt is a setting now (Settings ›
   General › <em>Prompt label</em>, default <code>{name} · {zone}</code> as before), with tokens for the host's
   site, zone, area and zone segment (lower case: <code>{site}/{area}/{segment}</code> → <code>home/iot/cam</code>), fun
   name and cluster (<code>kube.cluster.&lt;name&gt;</code> feature) and <code>{a|b}</code> for the
   first that is set, e.g. <code>{site}/{cluster|zone}</code>. A host can set its own label and colour.
   The Ansible inventory adds <code>labdex_prompt_label</code>; <code>labdex_prompt_colour</code> follows the host's
-  colour. <strong>Fix:</strong> a zone whose colour is nearest to cyan no longer breaks the inventory.</p>
-</li>
+  colour. <strong>Fix:</strong> a zone whose colour is nearest to cyan no longer breaks the inventory.</li>
 <li><strong>Post-quantum agent link.</strong> The agent link is TLS 1.3 only, and the Go agent now also offers
   <code>SecP384r1MLKEM1024</code> (its <code>go.mod</code> moved to Go 1.27, which also brings pure <code>MLKEM1024</code>).
   <code>pq</code> in <code>agent.conf</code> is <code>prefer</code> (default), <code>require</code> (ML-KEM or no link) or <code>cnsa</code> (pure

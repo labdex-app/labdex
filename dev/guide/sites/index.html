@@ -640,6 +640,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shared-sites-a-mesh-across-sites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared sites: a mesh across sites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reaching-across-sites" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2251,6 +2262,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shared-sites-a-mesh-across-sites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared sites: a mesh across sites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reaching-across-sites" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2389,6 +2411,15 @@ records.</p>
 <p>Backups (and the demo) work for <strong>every site</strong>. A plugin can ask for that in its manifest with
 <code>site: all</code>; any other new integration starts in the first site.</p>
 <p>Plugins can read their site as <code>self.ctx.site</code>; <code>self.ctx.inventory.sites()</code> lists all of them.</p>
+<h2 id="shared-sites-a-mesh-across-sites">Shared sites: a mesh across sites<a class="headerlink" href="#shared-sites-a-mesh-across-sites" title="Permanent link">&para;</a></h2>
+<p>A site marked <strong>Shared</strong> lends its networks to every site: hosts of any site can have an
+address in them. Use one for a mesh VPN that connects the others, such as a <code>global</code> site with
+networks <code>netbird</code> and <code>tailscale</code>. Each site's outputs (DNS, aliases, inventory) see the
+shared networks too; the networks are listed once, in the shared site's own file. A site stays
+shared while other sites' hosts use its networks.</p>
+<p>A network also has a <strong>role</strong> that says what it is: <code>lan</code>, <code>transit</code> (between routers),
+<code>loopback</code>, <code>wan</code> (uplinks, public addresses) or <code>overlay</code> (a mesh VPN). The role is shown and
+exported; it doesn't change what labdex generates.</p>
 <h2 id="reaching-across-sites">Reaching across sites<a class="headerlink" href="#reaching-across-sites" title="Permanent link">&para;</a></h2>
 <p>A site may <em>reference</em> another site's objects read-only. A custom alias that lists
 <code>host:srv-vm-oak-01</code> or <code>network:contabo</code> from the public site resolves, for the home firewall,
