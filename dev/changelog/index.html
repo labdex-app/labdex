@@ -7770,6 +7770,14 @@
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Sites in the address.</strong> Every page that shows one site's things lives under
+  <code>/sites/&lt;site&gt;/…</code>, like a tenant: <code>/sites/public/hosts</code>, <code>/sites/home/lint</code>. The switcher moves
+  the page to its site's address and links keep it; <code>/hosts</code> shows every site. The Overview,
+  Inbox (checks and discovery), Services, Topology, Aliases, DNS, Updates, Agents, Workloads and
+  Activity now follow the site; before, only the sidebar counts, Hosts, Networks and Changes did.
+  The API answers the same way under <code>/api/sites/&lt;site&gt;/…</code> (reads; 404 for a site that doesn't
+  exist). Old <code>?site=</code> addresses move to the path; <code>?site=</code> still works on the API. The <em>Networks</em>
+  and <em>Updates</em> pages lost their own site pickers. See <em>Guide › Sites</em>.</li>
 <li><strong>Security: agent hardening</strong> (audit of 2026-12-10, M1, M3, M7, L1 to L3).</li>
 <li><strong>Client certificates are sticky.</strong> Once an agent has linked with its certificate, labdex
     refuses its links without one, in <code>optional</code> mode too, and signs a new certificate only on a

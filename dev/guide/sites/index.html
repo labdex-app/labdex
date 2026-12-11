@@ -618,6 +618,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#one-site-at-a-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One site at a time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#integrations-work-in-one-site" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2218,6 +2229,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#one-site-at-a-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One site at a time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#integrations-work-in-one-site" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2324,12 +2346,40 @@ name, a colour and a description. The first site in the list is where new hosts 
 unless you pick another one; the arrows reorder the list.</p>
 <p>With two or more sites:</p>
 <ul>
+<li>the sidebar has a <strong>site switcher</strong>, and the address says which site a page shows (below);</li>
 <li>the host and network forms have a <strong>Site</strong> field, and a host only offers the networks of its site;</li>
-<li>the <strong>Hosts</strong> page has a <em>Site</em> filter, <code>site:public</code> in the search box and <em>Group by › site</em>;</li>
-<li>the <strong>Networks</strong> page has a site picker;</li>
-<li>read endpoints take <code>?site=</code>: <code>GET /api/dns?site=public</code> lists only the public records,
-  <code>GET /api/aliases?site=home</code> only the home aliases.</li>
+<li>the <strong>Hosts</strong> page has <code>site:public</code> in the search box and <em>Group by › site</em>.</li>
 </ul>
+<h2 id="one-site-at-a-time">One site at a time<a class="headerlink" href="#one-site-at-a-time" title="Permanent link">&para;</a></h2>
+<p>Pages that show one site's things live under the site's address, like a tenant:
+<code>/sites/public/hosts</code> lists the public hosts, <code>/hosts</code> the hosts of every site. Picking a site in
+the switcher moves the page you're on to that address, and links inside labdex keep it, so the
+<em>Show them</em> link on the Overview of <code>/sites/public</code> opens <code>/sites/public/hosts</code>. A bookmark or a
+shared link opens the site it names. Labdex remembers the site you used last and opens the
+Overview on it.</p>
+<p>These pages follow the site: Overview, Inbox (checks and discovery), Hosts, Networks, Services,
+Topology, Aliases, DNS, Updates, Agents, Workloads, Changes and Activity. In a site:</p>
+<ul>
+<li>the Overview counts that site's hosts, networks, plans, failed runs and changes;</li>
+<li>checks list the findings of that site's hosts and networks, and the shared ones (custom aliases,
+  features); they're always checked on the whole inventory;</li>
+<li>discovery lists what was seen on that site's hosts and in its networks; an address outside every
+  network shows in every site;</li>
+<li>plans, runs and integrations are those of the site and those that work for every site (backups);</li>
+<li>Activity lists the changes to that site's hosts, networks and integrations, and to what every
+  site shares (zones, features, users, settings).</li>
+</ul>
+<p>Zones, naming, features, racks, settings and a single host's or network's page are the same in
+every site and have no site in their address.</p>
+<p>The API answers the same way under <code>/api/sites/&lt;site&gt;/…</code>: <code>GET /api/sites/public/dns</code> lists the
+public records, <code>GET /api/sites/home/dashboard</code> the home Overview. That works for <code>agents</code>,
+<code>aliases</code>, <code>dashboard</code>, <code>discovery</code>, <code>dns</code>, <code>history</code>, <code>hosts</code>, <code>integrations</code>, <code>jobs</code>, <code>lint</code>,
+<code>nav</code>, <code>networks</code>, <code>patches</code>, <code>search</code>, <code>services</code>, <code>topology</code> and <code>workloads</code>, for reads only; a
+site that doesn't exist answers 404. The older <code>?site=public</code> still works on reads.</p>
+<p>Addresses from before sites were in the path move by themselves: <code>/hosts?site=public</code> opens
+<code>/sites/public/hosts</code>, and <code>/sites/&lt;a site that's gone&gt;/hosts</code> opens <code>/hosts</code>.</p>
+<p>A site in the address narrows what you see; it never widens it. What a user may see still comes
+from their roles (see <em>Roles</em> below).</p>
 <p>A site can only be deleted when it's empty, and the last site can't be deleted at all.</p>
 <h2 id="integrations-work-in-one-site">Integrations work in one site<a class="headerlink" href="#integrations-work-in-one-site" title="Permanent link">&para;</a></h2>
 <p>Every integration has a <strong>Site</strong> (on its page, under <em>Settings</em>). It only sees that site: its
