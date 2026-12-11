@@ -151,6 +151,10 @@ def test_rename_site(admin, make_user):
     assert r.status_code == 200, r.get_json()
     s = db.session.get(sites.Site, "crown")
     assert s.name == "Contabo" and s.git["path"] == "inv/oak.yaml"
+    # a shared site stays shared under its new code
+    assert admin.post("/api/sites", json={"code": "global", "shared": True}).status_code == 201
+    assert admin.put("/api/sites/global", json={"code": "mesh"}).status_code == 200
+    assert db.session.get(sites.Site, "mesh").shared
 
 
 def test_shared_site_networks_span_sites(admin):
