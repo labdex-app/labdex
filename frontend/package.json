@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@bitsandbricks/tokens": "0.3.0",
-    "@fontsource/geist-mono": "5.3.0",
-    "@fontsource/geist-sans": "5.3.0",
-    "cytoscape": "3.35.0",
+    "@fontsource/geist-mono": "5.3.1",
+    "@fontsource/geist-sans": "5.3.1",
+    "cytoscape": "3.35.1",
     "cytoscape-fcose": "2.2.0",
     "cytoscape-svg": "0.4.0",
     "lucide-vue-next": "1.0.0",
