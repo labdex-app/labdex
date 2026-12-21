@@ -36,7 +36,7 @@ SUFFIXES = {".yaml": "yaml", ".yml": "yaml", ".json": "json"}
 class RevealError(Exception):
     def __init__(self, message: str, status: int = 422):
         super().__init__(message)
-        self.status = status
+        self.message, self.status = message, status
 
 
 def allowed() -> dict[str, list[str]]:
@@ -101,8 +101,13 @@ def listing() -> list[dict]:
                 if not isinstance(data, dict) or "sops" not in data:
                     raise RevealError("not a SOPS file")
                 item["keys"] = _keys(data)
-            except (RevealError, gitsource.GitError, yaml.YAMLError) as exc:
-                item["error"] = str(exc)
+            except RevealError as exc:
+                item["error"] = exc.message
+            except gitsource.GitError as exc:
+                current_app.logger.warning("SOPS listing: git couldn't read %s of site %s: %s", path, code, exc)
+                item["error"] = "git couldn't read the repository (see the server log)"
+            except yaml.YAMLError:
+                item["error"] = "not a SOPS file"
             out.append(item)
     return out
 
@@ -133,14 +138,15 @@ def reveal(code: str, path: str, key) -> tuple[str, str]:
     ref = key_ref()
     try:
         age_key = secretstore.reveal(ref)
-    except secretstore.RefError as exc:
-        raise RevealError(str(exc), 423) from None
+    except secretstore.RefError:
+        raise RevealError(f"the vault is sealed, so {secretstore.label(ref)} can't be read: an administrator unseals it", 423) from None
     if not age_key:
         raise RevealError(f"no age key at {secretstore.label(ref)} in the vault", 409)
     with tempfile.TemporaryDirectory(prefix="labdex-sops-") as tmp:
         tmpp = Path(tmp)
         os.chmod(tmpp, 0o700)
-        keyf, src = tmpp / "key.txt", tmpp / f"file{Path(path).suffix}"
+        # fixed names: nothing from the request ends up in a path (sops picks the format by suffix)
+        keyf, src = tmpp / "key.txt", tmpp / ("file.json" if SUFFIXES[Path(path).suffix] == "json" else "file.yaml")
         for f, body in ((keyf, age_key.strip() + "\n"), (src, text)):
             fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as fh:
@@ -155,8 +161,8 @@ def reveal(code: str, path: str, key) -> tuple[str, str]:
         except subprocess.TimeoutExpired:
             raise RevealError(f"sops took longer than {TIMEOUT} s", 504) from None
     if r.returncode != 0:
-        # sops' message names the file and the recipients, never a value; shortened all the same
-        msg = (r.stderr or "").strip().splitlines()
-        raise RevealError(f"sops couldn't decrypt it: {msg[0][:200] if msg else 'no reason given'}", 502)
+        # sops names the file and the recipients, never a value; it goes to the server log only
+        current_app.logger.warning("SOPS reveal: sops failed on %s of site %s: %s", path, code, (r.stderr or "").strip()[:500])
+        raise RevealError("sops couldn't decrypt it: is the reveal key a recipient of this file? (details in the server log)", 502)
     value = r.stdout
     return (value[:-1] if value.endswith("\n") else value), commit

@@ -56,9 +56,9 @@ def sops_reveal():
     try:
         value, commit = sopsreveal.reveal(site, path, key)
     except sopsreveal.RevealError as exc:
-        audit.record("reveal", "sops", f"{site}:{path}", summary=f"SOPS reveal refused for {path}#{_label(key)}: {exc}")
+        audit.record("reveal", "sops", f"{site}:{path}", summary=f"SOPS reveal refused for {path}#{_label(key)}: {exc.message}")
         db.session.commit()
-        return err(exc.status, str(exc))
+        return err(exc.status, exc.message)
     audit.record("reveal", "sops", f"{site}:{path}", summary=f"revealed {path}#{_label(key)} at {commit[:10]}")
     db.session.commit()
     return jsonify({"value": value, "commit": commit})
