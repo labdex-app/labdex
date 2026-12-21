@@ -89,17 +89,23 @@ def _signer():
     return URLSafeTimedSerializer(current_app.secret_key, salt="labdex-oidc")
 
 
-def start(next_path: str = "/") -> tuple[str, str]:
-    """(where to send the browser, the value of the flow cookie)."""
+FRESH_SECONDS = 300
+
+
+def start(next_path: str = "/", fresh: bool = False) -> tuple[str, str]:
+    """(where to send the browser, the value of the flow cookie). fresh: the provider asks for the
+    password (or passkey) again instead of reusing its own session, for a step-up before a reveal."""
     c = config()
     d = discovery()
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     nxt = next_path if next_path.startswith("/") and not next_path.startswith("//") else "/"
-    cookie = _signer().dumps({"state": state, "nonce": nonce, "verifier": verifier, "next": nxt})
+    cookie = _signer().dumps({"state": state, "nonce": nonce, "verifier": verifier, "next": nxt, "fresh": bool(fresh)})
     q = {"response_type": "code", "client_id": c["client_id"], "redirect_uri": redirect_uri(), "scope": c["scopes"] or "openid profile email",
          "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256"}
+    if fresh:
+        q |= {"prompt": "login", "max_age": "0"}
     return f"{d['authorization_endpoint']}?{urlencode(q)}", cookie
 
 
@@ -141,6 +147,9 @@ def finish(args: dict, cookie: str) -> tuple[dict, str]:
         raise OidcError("the ID token has expired")
     if claims.get("nonce") != flow["nonce"]:
         raise OidcError("the ID token doesn't belong to this sign-in (nonce)")
+    if flow.get("fresh") and int(claims.get("auth_time") or 0) < time.time() - FRESH_SECONDS:
+        # the provider ignored prompt=login: this sign-in doesn't count as a fresh one
+        claims = {**claims, "_stale": True}
     gclaim = c["groups_claim"] or "groups"
     if (gclaim not in claims or not claims.get(c["username_claim"] or "preferred_username")) and d.get("userinfo_endpoint") and tok.get("access_token"):
         try:

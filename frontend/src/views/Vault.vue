@@ -8,6 +8,7 @@ import { confirm } from '../confirm'
 import Field from '../components/Field.vue'
 import Modal from '../components/Modal.vue'
 import SecretList from '../components/SecretList.vue'
+import SopsReveal from '../components/SopsReveal.vue'
 import { toast } from '../store'
 
 const st = ref(null)
@@ -114,6 +115,7 @@ async function savePassphrase() {
         <p v-else class="small muted m-0">Names show, values don’t, until an administrator unseals the vault with its passphrase.</p>
       </div>
       <SecretList ref="list" :search="search" />
+      <SopsReveal :sealed="st.sealed" />
     </template>
 
     <Modal v-if="change" title="Change the passphrase" :busy="busy" @close="change = null">

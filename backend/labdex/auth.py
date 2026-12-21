@@ -168,11 +168,15 @@ def csrf_ok() -> bool:
 
 
 # ---------------------------------------------------------------- sessions
-def login_session(user: User) -> None:
+def login_session(user: User, fresh: bool = True) -> None:
+    """fresh: the user just proved who they are (a password, or a provider sign-in that asked again);
+    a step-up check (sopsreveal) accepts that for a few minutes."""
     session.clear()
     session.permanent = True
     session["uid"] = user.id
     session["pwv"] = _password_version(user)
+    if fresh:
+        session["fresh_at"] = time.time()
     user.last_login = utcnow()
 
 

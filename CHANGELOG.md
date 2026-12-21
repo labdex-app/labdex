@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Reveal break-glass values from SOPS files** (off by default). An operator lists SOPS files in
+  a site's repository with `LABDEX_SOPS_REVEAL=site:path,…` and puts an age key of their own in
+  the vault (`LABDEX_SOPS_REVEAL_KEY_REF`). The Vault page then lists those files' keys for
+  administrators; a value is revealed or copied one at a time, at the site's last synced commit,
+  after the password again (or a fresh sign-in at the OIDC provider, which now asks again with
+  `prompt=login`), hides itself after 30 seconds, and every reveal is written to the history
+  without the value. See *Develop › Design: revealing SOPS values*.
 - **Release pipeline hardening.** Every GitHub Action is pinned to a commit, and each job gets only
   the permissions it needs. A release now starts from a pushed `v*` tag on `main` or a
   `release/X.Y` branch (not a release made in the web UI), waits for approval in the `release`
