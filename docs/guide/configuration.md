@@ -25,6 +25,8 @@ categories, the DMZ area) are edited in the UI under Settings → Conventions.
 | `LABDEX_SCHEDULER` | `true` | Run scheduled actions and templates |
 | `LABDEX_WORKER` | `inline` | `external`: only queue jobs for `labdex worker` |
 | `LABDEX_DEMO` | `false` | [Demo mode](demo.md). Wipes the database: never on a real instance |
+| `LABDEX_SOPS_REVEAL` | | Comma separated `site:path` of SOPS files in a site's repository whose values administrators may reveal (break-glass). Empty: off. See *Design: revealing SOPS values* |
+| `LABDEX_SOPS_REVEAL_KEY_REF` | `vault:labdex/sops-reveal#age_key` | Vault reference of the age key that opens those files: a key of its own, never one that opens the whole repository |
 | `LABDEX_DEV_PLUGINS` | | Development only: a folder of plugin checkouts (the repository's `plugins/`) loaded as official plugins. Never on a real instance |
 
 ## Single sign-on with OpenID Connect

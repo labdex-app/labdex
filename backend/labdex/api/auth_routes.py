@@ -176,7 +176,7 @@ def auth_oidc_login():
     if not oidc.enabled():
         return err(404, "single sign-on isn't set up")
     try:
-        url, cookie = oidc.start(str(request.args.get("next") or "/"))
+        url, cookie = oidc.start(str(request.args.get("next") or "/"), fresh=request.args.get("fresh") == "1")
     except oidc.OidcError as exc:
         return redirect(f"/?sso_error={_q(str(exc))}")
     resp = redirect(url)
@@ -209,7 +209,7 @@ def auth_oidc_callback():
     if new:
         audit.record("create", "user", user.username, None, {"username": user.username, "via": "oidc"},
                      summary=f"account created at its first sign-in ({oidc.public_info()['name']})", actor=(user.username, "user"))
-    auth.login_session(user)
+    auth.login_session(user, fresh=not claims.get("_stale"))
     db.session.commit()
     resp = _land(nxt)
     resp.delete_cookie(oidc.COOKIE, path="/api/auth/oidc")

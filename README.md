@@ -100,6 +100,8 @@ For UI development run `labdex run --debug` (port 5000) and `npm run dev` in
 | `LABDEX_SCHEDULER` | `true` | Run scheduled integration actions |
 | `LABDEX_WORKER` | `inline` | `inline`: the web server runs jobs. `external`: it only queues them for `labdex worker` |
 | `LABDEX_DEMO` | `false` | Demo mode: a sample lab, reset every night (see below). Never on a real instance: it wipes the database |
+| `LABDEX_SOPS_REVEAL` | | Comma separated `site:path` of SOPS files in a site's repository whose values administrators may reveal (break-glass). Empty: off. See *Design: revealing SOPS values* |
+| `LABDEX_SOPS_REVEAL_KEY_REF` | `vault:labdex/sops-reveal#age_key` | Vault reference of the age key that opens those files: a key of its own, never one that opens the whole repository |
 
 Conventions (domain, alias length, hostname categories, DMZ area, the
 octet-equals-VLAN check) are edited under Settings → Conventions.

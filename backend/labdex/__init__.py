@@ -90,6 +90,9 @@ def create_app(config: dict | None = None) -> Flask:
         LABDEX_JOBS_SYNC=False,
         LABDEX_WORKER=os.environ.get("LABDEX_WORKER", "inline").strip().lower(),
         LABDEX_DEMO=_env_bool("LABDEX_DEMO", False),
+        # site:path of SOPS files whose values administrators may reveal (sopsreveal.py); empty: off
+        LABDEX_SOPS_REVEAL=_env_list("LABDEX_SOPS_REVEAL"),
+        LABDEX_SOPS_REVEAL_KEY_REF=os.environ.get("LABDEX_SOPS_REVEAL_KEY_REF", "").strip(),
         SESSION_COOKIE_NAME="labdex_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
